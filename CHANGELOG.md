@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.2](https://github.com/loaf-network/flozen/compare/v1.2.1...v1.2.2) (2026-08-09)
+
+### Bug Fixes
+
+* 切歌造成状态异常 ([3069dc9](https://github.com/loaf-network/flozen/commit/3069dc9b0183b87b082305e2a7cb365255ff8567))
+
+### Performance Improvements
+
+* 优化组件导入方式并清理构建警告 ([943871f](https://github.com/loaf-network/flozen/commit/943871feaf953e12f8ca7b0f5587d1d150dd0498))
+
 ## [1.2.1](https://github.com/loaf-network/flozen/compare/v1.2.0...v1.2.1) (2026-08-05)
 
 ### Bug Fixes
