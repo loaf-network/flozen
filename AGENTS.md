@@ -108,3 +108,4 @@ npm run tauri &rem 转发到 Tauri CLI（如 `tauri dev`）
 
 - 部分查询、API 尝试等不必占用主 Agent 需新建子代理（sub-agent）完成。
 - 能并行处理、提升效率且能保证质量的操作，需要同时多开多个子代理快速完成。
+- 在用户没有要求的前提下，不要做review，仅确保代码没有编译错误即可。
