@@ -6,7 +6,6 @@ const DEFAULTS = {
     theme: "auto" as "dark" | "light" | "auto",
     ncmCookie: "",
     ncmProfile: null as UserProfile | null,
-    clarity: false,
     realIP: "",
     fluidBg: true,
 }

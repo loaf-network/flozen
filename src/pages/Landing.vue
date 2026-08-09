@@ -37,7 +37,6 @@ onMounted(() => {
 
 /* ─── 状态 ─── */
 const privacyAgreed = ref(false)
-const clarityAgreed = ref(false)
 
 const themes = [
     { id: "dark" as const, label: "深色", icon: Moon },
@@ -54,7 +53,6 @@ async function startApp() {
     if (!privacyAgreed.value) return
     await saveConfig("onboarded", true)
     await saveConfig("theme", mode.value)
-    await saveConfig("clarity", clarityAgreed.value)
     router.replace("/app")
 }
 </script>
@@ -149,21 +147,6 @@ async function startApp() {
                                 <span class="text-xs text-muted-foreground leading-relaxed"
                                     >已阅读并同意《Loaf Network 隐私政策》与《Flozen
                                     免责声明》</span
-                                >
-                            </div>
-                        </Label>
-                        <Separator />
-                        <Label class="privacy-item cursor-pointer">
-                            <Checkbox
-                                :model-value="clarityAgreed"
-                                @update:model-value="
-                                    (v: boolean | 'indeterminate') => (clarityAgreed = v === true)
-                                "
-                            />
-                            <div class="flex flex-col gap-1">
-                                <span class="text-sm font-medium">Microsoft Clarity 使用分析</span>
-                                <span class="text-xs text-muted-foreground leading-relaxed"
-                                    >匿名收集页面浏览与交互数据，用于改善产品体验</span
                                 >
                             </div>
                         </Label>

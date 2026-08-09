@@ -7,27 +7,19 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { loadConfig, saveConfig } from "@/lib/store"
 import { getRealIP } from "@/lib/api/request"
 
 const router = useRouter()
 const privacyAgreed = ref(false)
-const clarityAgreed = ref(false)
 const realIP = ref("")
 const realIPFetching = ref(false)
 
 onMounted(async () => {
     const config = await loadConfig()
     privacyAgreed.value = config.onboarded
-    clarityAgreed.value = config.clarity
     realIP.value = config.realIP ?? ""
 })
-
-function toggleClarity(v: boolean | "indeterminate") {
-    clarityAgreed.value = v === true
-    saveConfig("clarity", clarityAgreed.value)
-}
 
 async function saveRealIP() {
     const v = realIP.value.trim()
@@ -69,19 +61,6 @@ async function fetchRealIP() {
                 </div>
             </Card>
 
-            <Card class="py-0 gap-0 overflow-hidden">
-                <Label
-                    class="flex items-center gap-4 cursor-pointer px-4 py-3.5 hover:bg-accent/30 transition-colors"
-                >
-                    <Checkbox :model-value="clarityAgreed" @update:model-value="toggleClarity" />
-                    <div class="flex-1 min-w-0">
-                        <span class="text-sm font-medium">Microsoft Clarity 使用分析</span>
-                        <p class="text-xs text-muted-foreground mt-0.5">
-                            匿名收集页面浏览与交互数据，用于改善产品体验
-                        </p>
-                    </div>
-                </Label>
-            </Card>
             <Card class="py-0 gap-0 overflow-hidden">
                 <div class="px-4 py-3.5">
                     <span class="text-sm font-medium">网络标识（realIP）</span>
