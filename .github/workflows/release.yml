@@ -77,7 +77,7 @@ jobs:
 
 
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release (draft)
         id: create_release
         uses: softprops/action-gh-release@v2
         with:
@@ -88,7 +88,8 @@ jobs:
 
             ${{ steps.changelog.outputs.changelog }}
 
-          draft: false
+          # 先以 draft 挂起，等所有平台构建结果确定后再发布
+          draft: true
           prerelease: false
 
         env:
@@ -245,9 +246,10 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
 
+          # 交叉构建产物在 target/<triple>/release/ 下（dmg 已包含 .app）
           files: |
-            src-tauri/target/release/bundle/dmg/*.dmg
-            src-tauri/target/release/bundle/macos/*.app
+            src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
 
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -341,3 +343,55 @@ jobs:
 
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+
+
+
+  # 汇总所有平台构建结果，最后决定 release 的发布方式
+  finalize-release:
+    needs: [create-release, build-windows, build-macos, build-linux]
+
+    if: ${{ always() && needs.create-release.result == 'success' }}
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check build results
+        id: check
+        shell: bash
+        run: |
+          # 有人取消运行时不发布，保留 draft 待手动处理
+          if [ "${{ needs.build-windows.result }}" = "cancelled" ] || \
+             [ "${{ needs.build-macos.result }}" = "cancelled" ] || \
+             [ "${{ needs.build-linux.result }}" = "cancelled" ]; then
+            echo "status=cancelled" >> "$GITHUB_OUTPUT"
+          elif [ "${{ needs.build-windows.result }}" = "success" ] && \
+               [ "${{ needs.build-macos.result }}" = "success" ] && \
+               [ "${{ needs.build-linux.result }}" = "success" ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 全部构建成功：发布为正式版
+      - name: Publish release (all builds succeeded)
+        if: ${{ steps.check.outputs.status == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${{ github.ref_name }}" --draft=false --prerelease=false
+
+      # 任一平台构建失败：发布为 pre-release，并在 body 顶部加警告块
+      - name: Publish release as pre-release (build failed)
+        if: ${{ steps.check.outputs.status == 'failed' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          BODY="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.body')"
+          {
+            printf '> [!WARNING]\n> 该版本未成功构建，无法正常使用。\n\n'
+            printf '%s\n' "$BODY"
+          } > notes.md
+          gh release edit "$TAG" --draft=false --prerelease --notes-file notes.md
+
+      # status=cancelled：两个发布步骤均跳过，draft 保留待手动处理
