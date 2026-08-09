@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Play, Pause, SkipBack, SkipForward } from "@lucide/vue"
+import { Play, Pause, SkipBack, SkipForward, Music } from "@lucide/vue"
 import { player, toggle, next, prev } from "@/lib/player"
 
 const route = useRoute()
@@ -20,13 +20,15 @@ const expanded = ref(false)
             @mouseenter="expanded = true"
             @mouseleave="expanded = false"
         >
-            <img
-                v-if="player.currentSong?.al?.picUrl"
-                :src="`${player.currentSong.al.picUrl}?param=80y80`"
-                referrerpolicy="no-referrer"
-                class="cover"
-                @click="router.push('/player')"
-            />
+            <div class="cover-wrap" @click="router.push('/player')">
+                <img
+                    v-if="player.currentSong?.al?.picUrl"
+                    :src="`${player.currentSong.al.picUrl}?param=80y80`"
+                    referrerpolicy="no-referrer"
+                    class="cover"
+                />
+                <Music v-else class="cover cover--empty" :size="20" />
+            </div>
             <div class="info" @click="router.push('/player')">
                 <p class="name">{{ player.currentSong?.name }}</p>
                 <p class="artist">{{ player.currentSong?.ar?.map((a) => a.name).join(" · ") }}</p>
@@ -49,6 +51,8 @@ const expanded = ref(false)
 </template>
 
 <style scoped>
+/* 收起态：仅 52px 圆钮（封面），悬浮于侧边栏区域内，不遮挡主内容；
+   hover 展开：显示歌名/歌手 + 控制按钮 */
 .capsule {
     position: fixed;
     bottom: 24px;
@@ -56,8 +60,11 @@ const expanded = ref(false)
     z-index: 200;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
+    gap: 0;
+    padding: 6px;
+    height: 52px;
+    max-width: 52px;
+    overflow: hidden;
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 14px;
@@ -66,12 +73,24 @@ const expanded = ref(false)
         0 0 0 1px rgba(0, 0, 0, 0.05);
     cursor: pointer;
     user-select: none;
-    min-width: 0;
-    height: 52px;
+    transition:
+        max-width 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+        gap 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    flex-shrink: 0;
 }
 .capsule.is-expanded {
+    max-width: 320px;
+    gap: 8px;
 }
 
+.cover-wrap {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+}
 .cover {
     width: 40px;
     height: 40px;
@@ -79,16 +98,32 @@ const expanded = ref(false)
     object-fit: cover;
     flex-shrink: 0;
 }
+.cover--empty {
+    background: var(--muted);
+    color: var(--muted-foreground);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
 
-/* ── 信息 ── */
+/* ── 信息：收起时隐藏，展开时显示 ── */
 .info {
     flex: 1 1 auto;
     min-width: 0;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     justify-content: center;
     gap: 1px;
-    overflow: hidden;
+    transition:
+        max-width 0.3s ease,
+        opacity 0.25s ease;
+}
+.is-expanded .info {
+    max-width: 140px;
+    opacity: 1;
 }
 .name {
     font-size: 13px;
@@ -106,7 +141,7 @@ const expanded = ref(false)
     text-overflow: ellipsis;
 }
 
-/* ── 按钮组：收起时宽度为0 ── */
+/* ── 按钮组：收起时宽度为 0 ── */
 .actions {
     display: flex;
     align-items: center;
@@ -171,10 +206,10 @@ const expanded = ref(false)
 }
 .capsule-enter-from {
     opacity: 0;
-    transform: translateX(-30px);
+    transform: translateY(12px);
 }
 .capsule-leave-to {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translateY(12px);
 }
 </style>
