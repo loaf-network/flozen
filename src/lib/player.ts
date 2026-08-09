@@ -407,7 +407,26 @@ audio.addEventListener("error", () => {
     player.loading = false
 })
 
+// 最近一次成功切换 audio.src 的歌曲；播放失败时用于回滚 currentSong，
+// 避免"实际播放 A 但界面显示 B"的脱节（如点击无版权/VIP 歌曲时）
+let lastPlayedSong: SearchSong | null = null
+
+// 播放请求序号：快速切歌时只允许最新一次请求真正切换 audio.src / 回滚
+let loadSeq = 0
+
+function rollbackCurrentSong() {
+    const prev = lastPlayedSong
+    if (prev) {
+        player.currentSong = prev
+        const idx = player.queue.findIndex((s) => s.id === prev.id)
+        if (idx !== -1) player.queueIndex = idx
+    } else {
+        player.currentSong = null
+    }
+}
+
 async function loadAndPlay(song: SearchSong, seekTo = 0) {
+    const seq = ++loadSeq
     player.loading = true
     pendingSeek = seekTo
     playedShuffleIds.add(song.id)
@@ -431,6 +450,7 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
         if (cached) {
             preloaded = null
             audio.src = cached.url
+            lastPlayedSong = song
             player.actualQuality = cached.quality
             audio.play().catch(() => {})
             syncMediaMetadata(song)
@@ -443,6 +463,8 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
             return
         }
         const { url, data: urlData, quality } = await fetchSongUrl(song.id)
+        // 竞态防护：期间用户又点了别的歌，丢弃本次过期结果
+        if (seq !== loadSeq) return
         if (!url) {
             // 检查是否为VIP歌曲或版权受限
             if (urlData?.[0]?.fee === 1) {
@@ -452,9 +474,12 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
             } else {
                 toast.error("该歌曲暂无版权，请尝试其他音源。")
             }
+            // 未能切换到新歌：回滚到实际仍在播放的歌曲
+            rollbackCurrentSong()
             return
         }
         audio.src = url
+        lastPlayedSong = song
         player.actualQuality = quality
         audio.play().catch(() => {})
         syncMediaMetadata(song)
@@ -462,13 +487,16 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
         recordHistory(song)
 
         const lyricRes = await ncmLyric(song.id)
+        // 竞态防护：期间已切歌则丢弃本次歌词，避免歌词与音频脱节
+        if (seq !== loadSeq) return
         const lrc = lyricRes.lrc?.lyric ?? ""
         player.lyrics = parseLrc(lrc)
         player.currentLyricIndex = getCurrentLine(player.lyrics, 0)
         // 开始打卡计时（播放30秒后打卡）
         startScrobbleTimer(song)
     } catch {
-        /* 静默处理 */
+        // 静默处理，但需回滚 currentSong（audio 可能仍在播上一首）；仅最新请求回滚
+        if (seq === loadSeq) rollbackCurrentSong()
     } finally {
         player.loading = false
     }
