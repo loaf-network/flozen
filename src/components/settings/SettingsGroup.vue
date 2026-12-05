@@ -18,7 +18,7 @@ withDefaults(
         <h2 class="t-subhead mb-3 text-muted-foreground">{{ label }}</h2>
         <AppCard :padded="false" class="overflow-hidden">
             <div v-if="loading" class="divide-y divide-border" aria-hidden="true">
-                <div v-for="i in rows" :key="i" class="flex h-11 items-center gap-3 px-3">
+                <div v-for="i in rows" :key="i" class="flex h-13 items-center gap-3 px-3">
                     <AppSkeleton rounded="md" class="h-7 w-7 shrink-0" />
                     <div class="min-w-0 flex-1 space-y-1.5">
                         <AppSkeleton rounded="xs" class="h-3 w-1/3" />
