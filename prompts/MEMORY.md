@@ -65,7 +65,7 @@
 
 ### 2026-12-05 第二轮 UI 打磨（接续全应用重写）
 
-- **顶部操作栏重做**：`src/components/shell/TitleBar.vue` 改为 44px 紧凑左对齐单行工具栏——左侧品牌标 F + 发丝线 + 24px 前进/后退 + 页名，右侧播放胶囊 + 搜索/设置 + Windows 风格 36px 最小化/最大化/关闭；移除红黄绿交通灯与三段式居中布局，关闭键 hover 系统红，播放页为透明渐变覆盖层。
+- **顶部操作栏重做**：`src/components/shell/TitleBar.vue` 改为 44px 紧凑左对齐单行工具栏——左侧品牌标 F + 发丝线 + 24px 前进/后退 + 页名，右侧播放胶囊 + 搜索/设置 + Windows 风格 36px 最小化/最大化/关闭；移除红黄绿交通灯与三段式居中布局，关闭键 hover 系统红，播放页为透明渐变覆盖层。播放页覆盖态额外移除 1px 底边，修复暗色背景下的细黑线。
 - **侧栏加宽**：`src/components/shell/AppSidebar.vue` 改为 240/64px，新增 38px「音乐库」标题与收起按钮，导航 32px、歌单 34px，选中态 `--accent-soft`；`AppLayout.vue` 在 <820px 自动收起，切页滚动复位。
 - **键盘操作**：`SongRow.vue` 支持 ArrowUp/Down 跨行、Home/End、Escape 归位、L 喜欢、Shift+F10/ContextMenu 菜单；`AppMenu.vue` 增加 focus trap、方向键循环、Home/End、Tab 退出、aria-haspopup/expanded 与焦点归还。
 - **依赖清理**：彻底移除旧 UI 组件库的全部依赖、`components.json`、对应技能目录与 `src/components/ui/`；`src/lib/utils.ts` 改为无依赖 `cn()`，主包从 206.25 kB 降至 179.27 kB（gzip 74.56→65.87 kB）。

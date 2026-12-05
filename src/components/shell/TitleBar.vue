@@ -216,7 +216,7 @@ function openPlayer() {
     position: absolute;
     inset: 0 0 auto 0;
     background: linear-gradient(to bottom, rgb(0 0 0 / 0.34), rgb(0 0 0 / 0));
-    border-bottom-color: transparent;
+    border-bottom: 0;
     color: rgb(255 255 255 / 0.86);
     backdrop-filter: none;
 }
