@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0](https://github.com/loaf-network/flozen/compare/v1.2.2...v2.0.0) (2026-12-05)
+
+### Features
+
+* refine shell and remove shadcn-vue remnants ([3aac5db](https://github.com/loaf-network/flozen/commit/3aac5dbf1e18201eccc9a2168e8bc384c073404f))
+* rewrite UI with Apple-inspired design system ([d418155](https://github.com/loaf-network/flozen/commit/d41815597d02e505793b2b5610255b466df699f7))
+
+### Bug Fixes
+
+* align settings section headings with cards ([c8790f3](https://github.com/loaf-network/flozen/commit/c8790f3980e2671b4e62bc60af043fce53a97fd8))
+* balance settings group vertical spacing ([a463b6c](https://github.com/loaf-network/flozen/commit/a463b6cb1b270ac32d18d1b257028406fd5d7662))
+* polish player transitions and reactive audio bars ([956f448](https://github.com/loaf-network/flozen/commit/956f4489f285bb42ecb4b8012faafe56c8c3e704))
+* remove player titlebar bottom hairline ([7eef918](https://github.com/loaf-network/flozen/commit/7eef918a87f7a3775ac2d8abf579aeac7b7e36c2))
+* size command palette to its content ([4cc843f](https://github.com/loaf-network/flozen/commit/4cc843f9c65516648bcd33836cd4872e57d9e49c))
+
 ## [1.2.2](https://github.com/loaf-network/flozen/compare/v1.2.1...v1.2.2) (2026-08-09)
 
 ### Bug Fixes
