@@ -7,18 +7,37 @@ interface Entry<T> {
     ts: number
 }
 
-const detailCache = new Map<number, Entry<{ detail: PlaylistSimple; songs: SearchSong[] }>>()
+interface DetailData {
+    detail: PlaylistSimple
+    songs: SearchSong[]
+    // songs 是否为完整曲目列表。发现页用 /playlist/detail 只能拿到前若干首，
+    // 而歌单详情页需要 /playlist/track/all 的完整列表；用此标记区分两种来源，
+    // 避免发现页写入的部分列表污染详情页（曾导致打开热歌榜只显示 20 首）。
+    complete: boolean
+}
+
+const detailCache = new Map<number, Entry<DetailData>>()
 const listCache = new Map<number, Entry<PlaylistSimple[]>>()
 
-export function getCachedDetail(id: number) {
+// requireComplete 为 true 时，只接受完整曲目列表的缓存（歌单详情页使用）
+export function getCachedDetail(id: number, requireComplete = false) {
     const e = detailCache.get(id)
     if (!e) return null
     if (Date.now() - e.ts > TTL) return null
+    if (requireComplete && !e.data.complete) return null
     return e.data
 }
 
-export function setCachedDetail(id: number, detail: PlaylistSimple, songs: SearchSong[]) {
-    detailCache.set(id, { data: { detail, songs }, ts: Date.now() })
+export function setCachedDetail(
+    id: number,
+    detail: PlaylistSimple,
+    songs: SearchSong[],
+    complete = true,
+) {
+    // 完整列表优先：不允许部分列表覆盖同一歌单已缓存的完整列表
+    const existing = detailCache.get(id)
+    if (!complete && existing && existing.data.complete && Date.now() - existing.ts <= TTL) return
+    detailCache.set(id, { data: { detail, songs, complete }, ts: Date.now() })
 }
 
 export function getCachedList(userId: number): PlaylistSimple[] | null {

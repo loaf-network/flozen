@@ -1,184 +1,320 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
-
 @import "tailwindcss";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
 
-@font-face {
-    font-family: "MiSans";
-    src: url("/fonts/MiSans-Regular.woff2") format("woff2");
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
-}
-@font-face {
-    font-family: "MiSans";
-    src: url("/fonts/MiSans-Medium.woff2") format("woff2");
-    font-weight: 500;
-    font-style: normal;
-    font-display: swap;
-}
-@font-face {
-    font-family: "MiSans";
-    src: url("/fonts/MiSans-Semibold.woff2") format("woff2");
-    font-weight: 600;
-    font-style: normal;
-    font-display: swap;
-}
-@font-face {
-    font-family: "MiSans";
-    src: url("/fonts/MiSans-Bold.woff2") format("woff2");
-    font-weight: 700;
-    font-style: normal;
-    font-display: swap;
-}
+/* ==========================================================================
+   Flozen Design Tokens — 见 prompts/UI-STANDARD.md
+   字体：仅系统字体（HIG › Using system fonts）。不加载任何远程/大体积字体。
+   ========================================================================== */
 
 @theme inline {
     --font-sans:
-        "MiSans", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei",
-        "Helvetica Neue", sans-serif;
+        -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+        "MiSans", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Helvetica Neue",
+        sans-serif;
     --font-heading: var(--font-sans);
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) - 4px);
-    --radius-md: calc(var(--radius) - 2px);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) + 4px);
+    --font-mono: "SF Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+    --color-background: var(--bg);
+    --color-foreground: var(--fg);
+    --color-card: var(--surface);
+    --color-card-foreground: var(--fg);
+    --color-popover: var(--surface);
+    --color-popover-foreground: var(--fg);
+    --color-primary: var(--accent);
+    --color-primary-foreground: var(--accent-fg);
+    --color-secondary: var(--surface-2);
+    --color-secondary-foreground: var(--fg);
+    --color-muted: var(--surface-2);
+    --color-muted-foreground: var(--fg-2);
+    --color-subtle: var(--fg-3);
+    --color-accent: var(--surface-hover);
+    --color-accent-foreground: var(--fg);
+    --color-border: var(--sep);
+    --color-input: var(--sep);
+    --color-ring: var(--accent);
+    --color-destructive: var(--danger);
+    --color-destructive-foreground: oklch(0.99 0 0);
+    --color-sidebar: var(--sidebar-bg);
+    --color-sidebar-foreground: var(--fg);
+    --color-sidebar-border: var(--sep);
+    --color-sidebar-accent: var(--surface-hover);
+    --color-sidebar-ring: var(--accent);
+
+    --radius-xs: 5px;
+    --radius-sm: 7px;
+    --radius-md: 9px;
+    --radius-lg: 12px;
+    --radius-xl: 16px;
+    --radius-2xl: 20px;
+    --radius-3xl: 26px;
 }
 
 :root {
-    --radius: 0.75rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0 0);
-    --primary: oklch(0.55 0.18 22);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.967 0.001 20);
-    --secondary-foreground: oklch(0.21 0.01 20);
-    --muted: oklch(0.967 0.001 20);
-    --muted-foreground: oklch(0.552 0.016 20);
-    --accent: oklch(0.967 0.001 20);
-    --accent-foreground: oklch(0.21 0.01 20);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.92 0.004 20);
-    --input: oklch(0.92 0.004 20);
-    --ring: oklch(0.55 0.18 22);
-    --chart-1: oklch(0.646 0.222 41.116);
-    --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0 0);
-    --sidebar-primary: oklch(0.55 0.18 22);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.967 0.001 20);
-    --sidebar-accent-foreground: oklch(0.21 0.01 20);
-    --sidebar-border: oklch(0.92 0.004 20);
-    --sidebar-ring: oklch(0.55 0.18 22);
+    color-scheme: light;
+
+    --bg: oklch(0.976 0.002 60);
+    --surface: oklch(1 0 0);
+    --surface-2: oklch(0.955 0.002 60);
+    --surface-hover: oklch(0.925 0.003 60);
+    --sidebar-bg: oklch(0.958 0.003 60 / 0.82);
+    --fg: oklch(0.205 0.006 60);
+    --fg-2: oklch(0.475 0.006 60);
+    --fg-3: oklch(0.625 0.005 60);
+    --sep: oklch(0.2 0.01 60 / 0.09);
+    --sep-strong: oklch(0.2 0.01 60 / 0.16);
+    --accent: oklch(0.575 0.19 22);
+    --accent-fg: oklch(0.99 0 0);
+    --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
+    --danger: oklch(0.55 0.21 27);
+
+    --shadow-1: 0 0 0 0.5px oklch(0.2 0.01 60 / 0.05), 0 1px 2px oklch(0.2 0.01 60 / 0.06);
+    --shadow-2:
+        0 0 0 0.5px oklch(0.2 0.01 60 / 0.06), 0 10px 30px -8px oklch(0.2 0.01 60 / 0.22),
+        0 2px 8px -2px oklch(0.2 0.01 60 / 0.1);
+    --shadow-3:
+        0 0 0 0.5px oklch(0.2 0.01 60 / 0.08), 0 24px 60px -12px oklch(0.2 0.01 60 / 0.3),
+        0 6px 16px -6px oklch(0.2 0.01 60 / 0.14);
+
+    --dur-1: 90ms;
+    --dur-2: 160ms;
+    --dur-3: 240ms;
+    --dur-4: 360ms;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+    --ease-spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+
+    --titlebar-h: 52px;
+    --sidebar-w: 212px;
+    --sidebar-w-collapsed: 64px;
+
+    --glass-blur: 24px;
+    --glass-saturate: 1.4;
+    --glass-bg: oklch(0.985 0.002 60 / 0.72);
+
+    --scrollbar: oklch(0.2 0.01 60 / 0.22);
 }
 
 .dark {
-    --background: oklch(0.147 0.005 20);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.2 0.005 20);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.2 0.005 20);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.62 0.17 22);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.26 0.006 20);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.26 0.006 20);
-    --muted-foreground: oklch(0.655 0.015 20);
-    --accent: oklch(0.26 0.006 20);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 8%);
-    --input: oklch(1 0 0 / 12%);
-    --ring: oklch(0.62 0.17 22);
-    --chart-1: oklch(0.488 0.243 264.376);
-    --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.2 0.005 20);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.62 0.17 22);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.26 0.006 20);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 8%);
-    --sidebar-ring: oklch(0.62 0.17 22);
+    color-scheme: dark;
+
+    --bg: oklch(0.168 0.004 60);
+    --surface: oklch(0.222 0.005 60);
+    --surface-2: oklch(0.262 0.006 60);
+    --surface-hover: oklch(0.305 0.007 60);
+    --sidebar-bg: oklch(0.152 0.004 60 / 0.78);
+    --fg: oklch(0.962 0.002 60);
+    --fg-2: oklch(0.722 0.006 60);
+    --fg-3: oklch(0.565 0.006 60);
+    --sep: oklch(1 0 0 / 0.09);
+    --sep-strong: oklch(1 0 0 / 0.16);
+    --accent: oklch(0.665 0.175 22);
+    --accent-fg: oklch(0.99 0 0);
+    --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+    --danger: oklch(0.66 0.2 25);
+
+    --shadow-1: 0 0 0 0.5px oklch(1 0 0 / 0.06), 0 1px 2px oklch(0 0 0 / 0.4);
+    --shadow-2:
+        0 0 0 0.5px oklch(1 0 0 / 0.07), 0 12px 34px -8px oklch(0 0 0 / 0.6),
+        0 2px 8px -2px oklch(0 0 0 / 0.4);
+    --shadow-3:
+        0 0 0 0.5px oklch(1 0 0 / 0.08), 0 28px 70px -12px oklch(0 0 0 / 0.72),
+        0 8px 20px -8px oklch(0 0 0 / 0.5);
+
+    --glass-bg: oklch(0.21 0.005 60 / 0.7);
+    --scrollbar: oklch(1 0 0 / 0.24);
 }
 
-/* ─── 页面过渡动画 ─── */
-.fade-enter-active,
-.fade-leave-active {
-    transition: opacity 0.2s ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-    opacity: 0;
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+@layer base {
+    * {
+        border-color: var(--sep);
+    }
+
+    html,
+    body,
+    #app {
+        height: 100%;
+    }
+
+    html {
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+    }
+
+    body {
+        margin: 0;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        line-height: 1.45;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+
+    input,
+    textarea,
+    [contenteditable],
+    .selectable {
+        user-select: text;
+        -webkit-user-select: text;
+    }
+
+    button {
+        font: inherit;
+        color: inherit;
+        cursor: default;
+    }
+
+    ::selection {
+        background: color-mix(in oklab, var(--accent) 24%, transparent);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    img {
+        -webkit-user-drag: none;
+    }
 }
 
-.slide-left-enter-active,
-.slide-left-leave-active {
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.slide-left-enter-from {
-    opacity: 0;
-    transform: translateX(24px);
-}
-.slide-left-leave-to {
-    opacity: 0;
-    transform: translateX(-24px);
+/* ==========================================================================
+   Type scale（HIG macOS text styles）
+   ========================================================================== */
+
+@layer components {
+    .t-display {
+        font-size: 28px;
+        line-height: 34px;
+        font-weight: 700;
+        letter-spacing: -0.022em;
+    }
+    .t-title1 {
+        font-size: 22px;
+        line-height: 28px;
+        font-weight: 600;
+        letter-spacing: -0.018em;
+    }
+    .t-title2 {
+        font-size: 17px;
+        line-height: 22px;
+        font-weight: 600;
+        letter-spacing: -0.012em;
+    }
+    .t-title3 {
+        font-size: 15px;
+        line-height: 20px;
+        font-weight: 600;
+        letter-spacing: -0.006em;
+    }
+    .t-headline {
+        font-size: 13px;
+        line-height: 16px;
+        font-weight: 600;
+        letter-spacing: -0.003em;
+    }
+    .t-body {
+        font-size: 13px;
+        line-height: 17px;
+        font-weight: 400;
+    }
+    .t-callout {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 400;
+    }
+    .t-subhead {
+        font-size: 11px;
+        line-height: 14px;
+        font-weight: 500;
+        letter-spacing: 0.005em;
+    }
+    .t-caption {
+        font-size: 10px;
+        line-height: 13px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+    }
 }
 
-.slide-right-enter-active,
-.slide-right-leave-active {
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+/* ==========================================================================
+   Materials & chrome
+   ========================================================================== */
+
+.glass {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
 }
-.slide-right-enter-from {
-    opacity: 0;
-    transform: translateX(-24px);
+
+.glass-thin {
+    background: color-mix(in oklab, var(--glass-bg) 78%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(1.35);
+    backdrop-filter: blur(14px) saturate(1.35);
 }
-.slide-right-leave-to {
+
+.hairline-b {
+    box-shadow: inset 0 -1px 0 var(--sep);
+}
+.hairline-t {
+    box-shadow: inset 0 1px 0 var(--sep);
+}
+.hairline-r {
+    box-shadow: inset -1px 0 0 var(--sep);
+}
+
+.shadow-1 {
+    box-shadow: var(--shadow-1);
+}
+.shadow-2 {
+    box-shadow: var(--shadow-2);
+}
+.shadow-3 {
+    box-shadow: var(--shadow-3);
+}
+
+.drag {
+    -webkit-app-region: drag;
+    app-region: drag;
+}
+.no-drag {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+}
+
+.press {
+    transition:
+        transform var(--dur-1) var(--ease-out),
+        background-color var(--dur-2) var(--ease-out),
+        color var(--dur-2) var(--ease-out),
+        opacity var(--dur-2) var(--ease-out);
+}
+.press:active:not(:disabled) {
+    transform: scale(0.97);
+}
+
+/* 内容滚动到栏下时的边缘渐隐，替代实色分隔条（layout.md › Visual hierarchy） */
+.scroll-edge {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 28px;
+    pointer-events: none;
+    z-index: 20;
     opacity: 0;
-    transform: translateX(24px);
+    transition: opacity var(--dur-3) var(--ease-out);
+    background: linear-gradient(to bottom, var(--bg), transparent);
+}
+.scroll-edge.is-visible {
+    opacity: 1;
 }
 
 .no-scrollbar {
@@ -188,70 +324,258 @@
     display: none;
 }
 
-/* ─── Player transition（底部抽屉：播放页滑上盖住主界面） ─── */
+.skeleton {
+    background: linear-gradient(
+        90deg,
+        var(--surface-2) 25%,
+        color-mix(in oklab, var(--surface-2) 55%, var(--surface)) 37%,
+        var(--surface-2) 63%
+    );
+    background-size: 400% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.scroll-area {
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    overscroll-behavior: contain;
+}
+.scroll-area:hover {
+    scrollbar-color: var(--scrollbar) transparent;
+}
+.scroll-area::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+}
+.scroll-area::-webkit-scrollbar-track {
+    background: transparent;
+}
+.scroll-area::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 99px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+}
+.scroll-area:hover::-webkit-scrollbar-thumb {
+    background: var(--scrollbar);
+    background-clip: content-box;
+}
+
+/* ==========================================================================
+   Page scaffolding
+   ========================================================================== */
+
+.page {
+    padding: 20px 24px 40px;
+    max-width: 1440px;
+    margin: 0 auto;
+}
+.section + .section {
+    margin-top: 32px;
+}
+
+@media (max-width: 719px) {
+    .page {
+        padding: 16px 16px 32px;
+    }
+}
+
+/* ==========================================================================
+   Transitions
+   ========================================================================== */
+
+.fade-enter-active {
+    transition: opacity var(--dur-3) var(--ease-out);
+}
+.fade-leave-active {
+    transition: opacity var(--dur-2) var(--ease-out);
+    position: absolute;
+    inset: 0;
+}
+.fade-enter-from,
+.fade-leave-to {
+    opacity: 0;
+}
+
+/* 页面间：交叉淡入 + 4px 上浮，不使用 out-in（避免双倍等待） */
+.page-enter-active {
+    transition:
+        opacity var(--dur-3) var(--ease-out),
+        transform var(--dur-3) var(--ease-out);
+}
+.page-leave-active {
+    transition: opacity var(--dur-2) var(--ease-out);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.page-enter-from {
+    opacity: 0;
+    transform: translateY(4px);
+}
+.page-leave-to {
+    opacity: 0;
+}
+
+/* 播放页：固定覆盖层上滑/下滑，底层页面轻微后退 */
+.player-enter-active,
+.player-leave-active,
+.player-back-enter-active,
+.player-back-leave-active {
+    will-change: transform, opacity;
+}
+
 .player-enter-active {
-    transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
-    position: relative;
-    z-index: 200;
-    will-change: transform;
+    transition: transform 460ms var(--ease-out);
 }
 .player-enter-from {
     transform: translateY(100%);
 }
 .player-leave-active {
     transition:
-        transform 0.5s cubic-bezier(0.32, 0.72, 0, 1),
-        filter 0.5s cubic-bezier(0.32, 0.72, 0, 1),
-        border-radius 0.5s cubic-bezier(0.32, 0.72, 0, 1);
-    position: absolute;
-    /* 头部(44px)此时已脱离文档流，下移补偿避免跳动 */
-    top: 44px;
-    left: 0;
-    right: 0;
-    height: calc(100% - 44px);
-    z-index: 0;
-    overflow: hidden;
+        transform 460ms var(--ease-out),
+        opacity 460ms var(--ease-out);
+    transform-origin: center top;
 }
 .player-leave-to {
-    transform: scale(0.94);
-    filter: brightness(0.55);
-    border-radius: 16px;
+    transform: scale(0.97) translateY(-4px);
+    opacity: 0.55;
 }
 
 .player-back-enter-active {
     transition:
-        transform 0.5s cubic-bezier(0.32, 0.72, 0, 1),
-        filter 0.5s cubic-bezier(0.32, 0.72, 0, 1),
-        border-radius 0.5s cubic-bezier(0.32, 0.72, 0, 1);
-    position: relative;
-    z-index: 0;
-    overflow: hidden;
+        transform 460ms var(--ease-out),
+        opacity 360ms var(--ease-out);
 }
 .player-back-enter-from {
-    transform: scale(0.94);
-    filter: brightness(0.55);
-    border-radius: 16px;
+    transform: scale(0.975);
+    opacity: 0.6;
 }
 .player-back-leave-active {
-    transition: transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
-    /* !important：覆盖 Player.vue .root 的 scoped position/height */
-    position: absolute !important;
-    top: -44px !important;
-    left: 0 !important;
-    right: 0 !important;
-    height: calc(100% + 44px) !important;
-    z-index: 200;
-    will-change: transform;
+    transition: transform 460ms var(--ease-out);
 }
 .player-back-leave-to {
     transform: translateY(100%);
 }
 
-@layer base {
-    * {
-        @apply border-border outline-ring/50;
+/* 列表阶梯进入（仅前 8 项，见 UI 标准） */
+.stagger > * {
+    animation: stagger-in 320ms var(--ease-out) both;
+}
+.stagger > *:nth-child(1) {
+    animation-delay: 0ms;
+}
+.stagger > *:nth-child(2) {
+    animation-delay: 12ms;
+}
+.stagger > *:nth-child(3) {
+    animation-delay: 24ms;
+}
+.stagger > *:nth-child(4) {
+    animation-delay: 36ms;
+}
+.stagger > *:nth-child(5) {
+    animation-delay: 48ms;
+}
+.stagger > *:nth-child(6) {
+    animation-delay: 60ms;
+}
+.stagger > *:nth-child(7) {
+    animation-delay: 72ms;
+}
+.stagger > *:nth-child(8) {
+    animation-delay: 84ms;
+}
+.stagger > *:nth-child(n + 9) {
+    animation-delay: 84ms;
+}
+
+@keyframes stagger-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
     }
-    body {
-        @apply bg-background text-foreground;
+    to {
+        opacity: 1;
+        transform: none;
     }
+}
+
+@keyframes shimmer {
+    0% {
+        background-position: 100% 0;
+    }
+    100% {
+        background-position: -100% 0;
+    }
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* ==========================================================================
+   Accessibility fallbacks
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 1ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .glass,
+    .glass-thin {
+        background: var(--surface) !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
+
+@media (prefers-contrast: more) {
+    :root {
+        --sep: oklch(0.2 0.01 60 / 0.28);
+        --fg-2: oklch(0.34 0.006 60);
+    }
+    .dark {
+        --sep: oklch(1 0 0 / 0.28);
+        --fg-2: oklch(0.85 0.006 60);
+    }
+}
+
+/* ==========================================================================
+   用户设置（store.ts → <html data-*>）
+   ========================================================================== */
+
+html[data-glass="off"] .glass,
+html[data-glass="off"] .glass-thin {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+}
+
+html[data-density="compact"] .page {
+    padding-top: 12px;
+    padding-bottom: 28px;
+}
+html[data-density="compact"] .section + .section {
+    margin-top: 20px;
 }

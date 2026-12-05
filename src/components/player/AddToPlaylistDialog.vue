@@ -1,21 +1,19 @@
 <script setup lang="ts">
 import { ref, watch } from "vue"
 import { toast } from "vue-sonner"
-import { Loader2, Plus, Music, ListPlus } from "@lucide/vue"
-import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-    DialogDescription,
-} from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { ListPlus, Music, Plus } from "@lucide/vue"
+import AppSheet from "@/components/kit/AppSheet.vue"
+import AppListRow from "@/components/kit/AppListRow.vue"
+import AppCover from "@/components/kit/AppCover.vue"
+import AppInput from "@/components/kit/AppInput.vue"
+import AppButton from "@/components/kit/AppButton.vue"
+import AppSpinner from "@/components/kit/AppSpinner.vue"
+import AppEmpty from "@/components/kit/AppEmpty.vue"
 import { getMyPlaylists, addSongToPlaylist, createPlaylistAndAdd } from "@/lib/ncmActions"
 import type { PlaylistSimple, SearchSong } from "@/lib/api"
 
-const props = defineProps<{ open: boolean; song: SearchSong | null }>()
-const emit = defineEmits<{ "update:open": [v: boolean] }>()
+const props = defineProps<{ song: SearchSong | null }>()
+const open = defineModel<boolean>("open", { default: false })
 
 const playlists = ref<PlaylistSimple[]>([])
 const loading = ref(false)
@@ -23,29 +21,26 @@ const error = ref("")
 const newName = ref("")
 const creating = ref(false)
 
-watch(
-    () => props.open,
-    async (v) => {
-        if (!v) return
-        loading.value = true
-        error.value = ""
-        newName.value = ""
-        try {
-            playlists.value = await getMyPlaylists()
-        } catch {
-            error.value = "请先登录网易云账号"
-        } finally {
-            loading.value = false
-        }
-    },
-)
+watch(open, async (v) => {
+    if (!v) return
+    loading.value = true
+    error.value = ""
+    newName.value = ""
+    try {
+        playlists.value = await getMyPlaylists()
+    } catch {
+        error.value = "请先登录网易云账号"
+    } finally {
+        loading.value = false
+    }
+})
 
 async function addTo(pid: number) {
     if (!props.song) return
     try {
         await addSongToPlaylist(pid, props.song.id)
         toast.success("已添加到歌单。")
-        emit("update:open", false)
+        open.value = false
     } catch (e) {
         const msg = e instanceof Error ? e.message : ""
         if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
@@ -61,7 +56,7 @@ async function createAndAdd() {
     try {
         await createPlaylistAndAdd(name, props.song.id)
         toast.success(`已创建歌单「${name}」并添加歌曲。`)
-        emit("update:open", false)
+        open.value = false
     } catch (e) {
         const msg = e instanceof Error ? e.message : ""
         if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
@@ -74,89 +69,77 @@ async function createAndAdd() {
 </script>
 
 <template>
-    <Dialog :open="open" @update:open="(v) => emit('update:open', v)">
-        <DialogContent class="sm:max-w-sm">
-            <DialogHeader>
-                <DialogTitle>加入歌单</DialogTitle>
-                <DialogDescription class="truncate">
-                    {{ song ? `将「${song.name}」添加到歌单` : "" }}
-                </DialogDescription>
-            </DialogHeader>
-
-            <!-- 歌单列表 -->
-            <div class="playlist-list max-h-64 overflow-y-auto flex flex-col gap-1 -mx-1 px-1">
-                <div v-if="loading" class="flex items-center justify-center py-8">
-                    <Loader2 :size="20" class="animate-spin text-muted-foreground" />
-                </div>
-                <p v-else-if="error" class="text-center text-sm text-muted-foreground py-6">
-                    {{ error }}
-                </p>
-                <template v-else>
-                    <p
-                        v-if="!playlists.length"
-                        class="text-center text-sm text-muted-foreground py-6"
-                    >
-                        暂无歌单，可在下方新建
-                    </p>
-                    <button
-                        v-for="p in playlists"
-                        :key="p.id"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-accent transition-colors text-left"
-                        @click="addTo(p.id)"
-                    >
-                        <div class="size-9 rounded-lg overflow-hidden flex-shrink-0 bg-muted">
-                            <img
-                                v-if="p.coverImgUrl"
-                                :src="`${p.coverImgUrl}?param=80y80`"
-                                referrerpolicy="no-referrer"
-                                class="w-full h-full object-cover"
-                            />
-                            <Music v-else :size="16" class="m-auto mt-2.5 text-muted-foreground" />
-                        </div>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-sm truncate">{{ p.name }}</p>
-                            <p class="text-xs text-muted-foreground">{{ p.trackCount }} 首</p>
-                        </div>
-                        <ListPlus :size="16" class="text-muted-foreground flex-shrink-0" />
-                    </button>
-                </template>
+    <AppSheet
+        v-model="open"
+        title="加入歌单"
+        :description="song ? `将「${song.name}」添加到歌单` : ''"
+        side="center"
+        :width="420"
+    >
+        <div class="scroll-area flex max-h-64 flex-col gap-1 overflow-y-auto">
+            <div v-if="loading" class="grid place-items-center py-10">
+                <AppSpinner :size="18" class="text-muted-foreground" />
             </div>
 
-            <!-- 新建歌单 -->
-            <div class="flex items-center gap-2 pt-1">
-                <Input
+            <p v-else-if="error" class="t-callout py-8 text-center text-muted-foreground">
+                {{ error }}
+            </p>
+
+            <template v-else>
+                <AppEmpty
+                    v-if="!playlists.length"
+                    title="暂无歌单"
+                    description="在下方新建一个歌单"
+                >
+                    <template #icon>
+                        <Music :size="18" />
+                    </template>
+                </AppEmpty>
+
+                <AppListRow
+                    v-for="p in playlists"
+                    :key="p.id"
+                    :title="p.name"
+                    :subtitle="`${p.trackCount} 首`"
+                    @click="addTo(p.id)"
+                >
+                    <template #leading>
+                        <AppCover
+                            :src="p.coverImgUrl ? `${p.coverImgUrl}?param=80y80` : null"
+                            :alt="p.name"
+                            rounded="sm"
+                            :icon-size="16"
+                            class="h-9 w-9 shrink-0"
+                        />
+                    </template>
+                    <template #trailing>
+                        <ListPlus :size="15" class="shrink-0 text-subtle" />
+                    </template>
+                </AppListRow>
+            </template>
+        </div>
+
+        <template #footer>
+            <form class="flex w-full items-center gap-2" @submit.prevent="createAndAdd">
+                <AppInput
                     v-model="newName"
                     placeholder="新建歌单名称..."
-                    class="h-9"
-                    @keydown.enter="createAndAdd"
+                    aria-label="新建歌单名称"
+                    class="min-w-0 flex-1"
                 />
-                <Button
-                    size="sm"
-                    class="gap-1 flex-shrink-0"
-                    :disabled="!newName.trim() || creating"
-                    @click="createAndAdd"
+                <AppButton
+                    type="submit"
+                    size="md"
+                    :loading="creating"
+                    :disabled="!newName.trim()"
+                    class="shrink-0"
                 >
-                    <Plus :size="14" />
+                    <template #icon>
+                        <Plus :size="14" />
+                    </template>
                     新建
-                </Button>
-            </div>
-        </DialogContent>
-    </Dialog>
+                </AppButton>
+            </form>
+        </template>
+    </AppSheet>
 </template>
-
-<style scoped>
-/* 歌单列表滚动条美化 */
-.playlist-list::-webkit-scrollbar {
-    width: 6px;
-}
-.playlist-list::-webkit-scrollbar-track {
-    background: transparent;
-}
-.playlist-list::-webkit-scrollbar-thumb {
-    background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
-    border-radius: 999px;
-}
-.playlist-list::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
-}
-</style>
