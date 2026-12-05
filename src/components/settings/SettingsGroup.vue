@@ -15,9 +15,9 @@ withDefaults(
 
 <template>
     <section class="section" :data-section="name" :aria-busy="loading || undefined">
-        <h2 class="t-subhead mb-2 text-muted-foreground">{{ label }}</h2>
+        <h2 class="t-subhead mb-3 text-muted-foreground">{{ label }}</h2>
         <AppCard :padded="false" class="overflow-hidden">
-            <div v-if="loading" class="divide-y divide-border py-1" aria-hidden="true">
+            <div v-if="loading" class="divide-y divide-border" aria-hidden="true">
                 <div v-for="i in rows" :key="i" class="flex h-11 items-center gap-3 px-3">
                     <AppSkeleton rounded="md" class="h-7 w-7 shrink-0" />
                     <div class="min-w-0 flex-1 space-y-1.5">
@@ -26,7 +26,7 @@ withDefaults(
                     </div>
                 </div>
             </div>
-            <div v-else class="divide-y divide-border py-1">
+            <div v-else class="divide-y divide-border">
                 <slot />
             </div>
         </AppCard>
