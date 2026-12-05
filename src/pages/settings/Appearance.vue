@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
             <SettingsGroup label="播放" loading :rows="1" />
             <SettingsGroup label="渲染" loading :rows="1" />
             <section class="section">
-                <h2 class="t-subhead mb-2 px-1 text-muted-foreground">自定义样式</h2>
+                <h2 class="t-subhead mb-2 text-muted-foreground">自定义样式</h2>
                 <AppCard :padded="false">
                     <div class="px-4 py-3.5">
                         <AppSkeleton rounded="xs" class="h-3 w-1/3" />
@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
             </SettingsGroup>
 
             <section class="section" data-section="custom">
-                <h2 class="t-subhead mb-2 px-1 text-muted-foreground">自定义样式</h2>
+                <h2 class="t-subhead mb-2 text-muted-foreground">自定义样式</h2>
                 <AppCard :padded="false" class="overflow-hidden">
                     <div class="px-4 py-3.5" @focusout="onBlockFocusOut">
                         <div class="flex items-start justify-between gap-3">

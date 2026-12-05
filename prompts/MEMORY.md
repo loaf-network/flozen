@@ -17,6 +17,7 @@
 - 颜色只使用语义令牌（`--bg/--surface/--fg/--accent/--sep` 等），禁止硬编码；强调色在 `src/lib/store.ts` 的 `ACCENTS` 扩展。
 - 图标统一使用 `@lucide/vue`，不要手写 SVG。
 - 界面尽量简洁，代码尽量精简。
+- 设置页分组标题（`SettingsGroup` 的 `h2`）不要额外加 `px-1`；它必须与 `AppCard` 及页面标题共用同一条左基线，否则 4px 偏移在 1.5×/2× DPI 下很明显。
 - **提示通知统一使用 sonner**（`vue-sonner`），不用 console.error/alert。`<Toaster />` 放在 `App.vue`。
 - 不要在 `App.vue` 里写过多内容。
 - 编写组件前检查 `src/components/kit/` 是否已有可复用组件。仅单页面使用的组件放在 `src/components/<page>/` 下。
