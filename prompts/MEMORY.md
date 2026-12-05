@@ -65,6 +65,10 @@
 
 ### 最近完成
 
+### 2026-12-05 第五轮 UI 微调
+
+- **设置分组垂直节奏**：`src/components/settings/SettingsGroup.vue` 的分组标题到卡片间距按 UI-STANDARD 从 `mb-2` 改为 `mb-3`（12px）；列表容器移除 `py-1`，让 `AppListRow` 的 44px 行贴齐卡片上下边，避免第一行 hover 时上方留缝而底部贴边造成的上下间距不一致。`npm run lint` 与 `npm run build` 均通过。
+
 ### 2026-12-05 第四轮 UI 修复
 
 - **搜索弹窗**：`src/components/shell/CommandPalette.vue` 外层类补 `items-start`。原因是外层是 `flex justify-center`（默认 `align-items: stretch`），`max-w-[560px]` 面板被纵向拉满整个窗口；修复后 1600×945 下弹窗高度按内容收缩（约 180px，空最近播放状态）。
