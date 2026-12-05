@@ -39,7 +39,6 @@ Flozen 是基于 Tauri v2 + Vue 3 的跨平台音乐播放器，适配 Windows�
 │
 ├── src/                    # 前端源码（Vue 3）
 │   ├── components/         # Vue 组件
-│       ├── ui/             # shadcn/vue 组件
 │   │
 │   ├── pages/              # 主要页面
 │   ├── router/             # vue-router 文件夹
@@ -55,7 +54,7 @@ Flozen 是基于 Tauri v2 + Vue 3 的跨平台音乐播放器，适配 Windows�
 ├── prompts/                # 提示词约束
 │   ├── MEMORY.md           # 记忆入口
 │
-└── .agents/skills/         # Agent 技能（shadcn-vue）
+└── .agents/skills/         # Agent 技能（apple-design / find-skills）
 ```
 
 ## 命令

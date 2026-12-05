@@ -13,7 +13,7 @@
 
 - **UI 标准以 `prompts/UI-STANDARD.md` 为权威**：苹果 HIG 审美 + 液态玻璃；只有功能层（标题栏/侧栏/弹层）可用玻璃，内容层禁用；大改前先读该文件。
 - 界面追求克制、高级、流畅：字号用 UI-STANDARD 的 `.t-*` 字阶，动效时长 90/160/240/360ms，禁止 `mode="out-in"`。
-- 已删除 shadcn-vue 与 `src/components/ui/`；统一使用 `src/components/kit/` 自研组件（20 个，见目录结构）。
+- 旧 UI 组件库及其目录已全部移除；统一使用 `src/components/kit/` 自研组件（20 个，见目录结构）。
 - 颜色只使用语义令牌（`--bg/--surface/--fg/--accent/--sep` 等），禁止硬编码；强调色在 `src/lib/store.ts` 的 `ACCENTS` 扩展。
 - 图标统一使用 `@lucide/vue`，不要手写 SVG。
 - 界面尽量简洁，代码尽量精简。
@@ -27,8 +27,6 @@
 
 ## 经验积累
 
-- shadcn-vue 组件安装: `npx shadcn-vue@latest add <组件名> --yes`
-- 已安装: button, card, checkbox, radio-group, badge, separator, label, switch, avatar, sonner, input, skeleton
 - vue-router v4，安装: `npm install vue-router@4 --legacy-peer-deps`
 - Tauri Store: `@tauri-apps/plugin-store` (npm) + `tauri-plugin-store` (Rust)
 - NCM API: `VITE_API_NCM_BASE` 环境变量
@@ -42,8 +40,6 @@
 - NCM API 字段名: 搜索结果使用 `ar`(artists) / `al`(album) / `dt`(duration)，不是 `artists` / `album` / `duration`
 - API 已模块化: `src/lib/api/request.ts`（通用 POST）+ `ncm.ts`（NCM Provider）+ `index.ts`（统一导出）
 - Tauri 项目 JSON/Rust 文件不能有 BOM
-- Card 组件自带 `py-6 gap-6`，做列表容器时需 `py-0 gap-0 overflow-hidden` 覆盖
-- 设置页列表模式: Card + Separator + 等高按钮行，间距统一 px-4 py-3.5
 - PowerShell 不支持 `head`，用 `Select-Object -First N`
 - ESLint + Prettier: `eslint.config.js` (flat config) + `.prettierrc` (4 空格缩进)，`npm run lint` 纠错+格式化
 - 页面过渡动画: `router.beforeEach` 按路径深度设 `meta.transition`（slide-left/right/fade/player），App.vue + AppLayout.vue 用 `<Transition :name>` 包裹 `<RouterView v-slot>`
@@ -67,16 +63,24 @@
 
 ### 最近完成
 
+### 2026-12-05 第二轮 UI 打磨（接续全应用重写）
+
+- **顶部操作栏重做**：`src/components/shell/TitleBar.vue` 改为 44px 紧凑左对齐单行工具栏——左侧品牌标 F + 发丝线 + 24px 前进/后退 + 页名，右侧播放胶囊 + 搜索/设置 + Windows 风格 36px 最小化/最大化/关闭；移除红黄绿交通灯与三段式居中布局，关闭键 hover 系统红，播放页为透明渐变覆盖层。
+- **侧栏加宽**：`src/components/shell/AppSidebar.vue` 改为 240/64px，新增 38px「音乐库」标题与收起按钮，导航 32px、歌单 34px，选中态 `--accent-soft`；`AppLayout.vue` 在 <820px 自动收起，切页滚动复位。
+- **键盘操作**：`SongRow.vue` 支持 ArrowUp/Down 跨行、Home/End、Escape 归位、L 喜欢、Shift+F10/ContextMenu 菜单；`AppMenu.vue` 增加 focus trap、方向键循环、Home/End、Tab 退出、aria-haspopup/expanded 与焦点归还。
+- **依赖清理**：彻底移除旧 UI 组件库的全部依赖、`components.json`、对应技能目录与 `src/components/ui/`；`src/lib/utils.ts` 改为无依赖 `cn()`，主包从 206.25 kB 降至 179.27 kB（gzip 74.56→65.87 kB）。
+- **验证**：`npm run lint` 通过；`npm run build` 成功（14.47s，vue-tsc 0 错误）；浏览器 1040/800/760 宽度、亮/暗主题、播放页覆盖层与侧栏收起态均走查正常。
+
 ### 2026-12-05 全应用重写（分支 feat/rewrite-2026，禁止 push）
 
-- **UI 标准**：新建 `prompts/UI-STANDARD.md`（52px 标题栏、212/64px 侧栏、`.t-*` 字阶、--dur 动效、玻璃与 reduced-motion/transparency 回退）；`src/style.css` 按标准全量重写，语义色令牌 + `.glass/.press/.skeleton/.page` 等基础类。
+- **UI 标准**：新建 `prompts/UI-STANDARD.md`（44px 紧凑标题栏、240/64px 侧栏、`.t-*` 字阶、--dur 动效、玻璃与 reduced-motion/transparency 回退）；`src/style.css` 按标准重写，语义色令牌 + `.glass/.press/.skeleton/.page` 等基础类。
 - **性能修复**：删除 `src/style.css` 首行 Google Fonts Inter `@import` 与 4 个约 19.8MB 的 MiSans 字体；移除双层 `router-view` 与 `out-in` 过渡；`src/lib/api/request.ts` 的 realIP 改为后台 `warmRealIP()` 预热、不再 await 首个请求；`SplashScreen` 不再等待网络/账号刷新；`loadConfig()` 保留内存缓存。
-- **设计系统**：新增 `src/components/kit/` 自研组件（AppButton/AppIconButton/AppTooltip/AppInput/AppSwitch/AppCheckbox/AppSegmented/AppCard/AppListRow/AppTag/AppSkeleton/AppSpinner/AppEmpty/AppCover/AppMenu/AppSheet/PageHeader/SectionHeader/AppEqualizer）；删除 `src/components/ui/` 全部 shadcn 组件。
-- **新外壳**：`src/components/shell/TitleBar.vue`（52px、红黄绿交通灯、前后导航、页名/播放中胶囊、⌘K、设置）；`AppSidebar.vue`（212/64px 可折叠、歌单并入侧栏）；`CommandPalette.vue`（⌘K 全局搜索）；`AppLayout.vue` 切页滚动复位。
+- **设计系统**：新增 `src/components/kit/` 自研组件（AppButton/AppIconButton/AppTooltip/AppInput/AppSwitch/AppCheckbox/AppSegmented/AppCard/AppListRow/AppTag/AppSkeleton/AppSpinner/AppEmpty/AppCover/AppMenu/AppSheet/PageHeader/SectionHeader/AppEqualizer）；删除旧 `src/components/ui/` 组件目录。
+- **新外壳**：`src/components/shell/TitleBar.vue`（44px 紧凑左对齐工具栏、品牌标/前进后退/页名、播放胶囊、⌘K、设置、Windows 风格窗口控制）；`AppSidebar.vue`（240/64px 可折叠、歌单并入侧栏）；`CommandPalette.vue`（⌘K 全局搜索）；`AppLayout.vue` 切页滚动复位 + 窄窗自动收起。
 - **页面重写**：Home/Discover/Search/PlaylistDetail/Landing/Settings + Appearance/Privacy/3RDAccount/LNProfile/Toolbox/About 全部改用 kit，补齐骨架/空态/错误重试/加载更多；新增 `components/discover/`（PlaylistCard/SectionError）与 `components/settings/`（SettingsGroup/SettingsRow/AccentSwatch）。
 - **播控改造**：重写 `PlayerControls.vue`，新增 `PlayerSlider.vue`（自写 pointer 滑块、键盘/滚轮/ARIA），保留随机/循环/音量/音质/VIP/喜欢/歌单/队列；`Player.vue` 仅加 `padding-top: var(--titlebar-h)` 与矮屏收紧，流体背景一行未动。
 - **自定义样式**：新增 `src/lib/customize.ts`，Appearance 页支持自定义 CSS/JS 编辑器；`window.flozen = { css, js, route }` 运行时 API，保存即注入，脚本可返回清理函数。
-- **清洁**：删除 `AppHeader.vue`、`PlaylistSidebar.vue`、`MusicCapsule.vue`、`LyricsPanel.vue`、`ZenIsland.vue`、`src/config.ts` 与整个 shadcn `ui/`。
+- **清洁**：删除 `AppHeader.vue`、`PlaylistSidebar.vue`、`MusicCapsule.vue`、`LyricsPanel.vue`、`ZenIsland.vue`、`src/config.ts` 与整个旧 `ui/` 组件目录。
 - **验证**：`npm run lint` 通过；`vue-tsc --noEmit` 0 错误；`npm run build` 成功（主包 206.25 kB / gzip 74.56 kB，Player 23.90 kB，Search 18.00 kB）；Tauri 实机走查首页/发现/搜索/设置/隐私/外观/网易云账号及 800×600 响应式，亮/暗主题均正常。
 - **分支**：全部改动已在 `feat/rewrite-2026` 本地提交；用户明确禁止 `git push`，只允许本地 commit。
 
@@ -157,10 +161,10 @@ src/
 
 ### 设计风格（Apple HIG + Liquid Glass）
 
-- 以 `prompts/UI-STANDARD.md` 为准：52px 标题栏；212px 侧栏（<820px 收为 64px）；页面 padding 20/24；`.t-display 28/34` 至 `.t-caption 10/13` 字阶。
+- 以 `prompts/UI-STANDARD.md` 为准：44px 紧凑标题栏；240px 侧栏（<820px 收为 64px）；页面 padding 20/24；`.t-display 28/34` 至 `.t-caption 10/13` 字阶。
 - 功能层少量液态玻璃：`backdrop-filter: blur(24px) saturate(1.4)`；内容层禁用；`prefers-reduced-transparency` 回退不透明。
 - 强调色 5 套（flozen/blue/violet/green/graphite），`src/lib/store.ts` 的 `ACCENTS` 提供亮/暗两套值。
-- 标题栏：左侧红黄绿交通灯 12px + 前进/后退，中间页名或播放中胶囊，右侧搜索（⌘K）/设置。
+- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧播放胶囊 + 搜索（⌘K）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。
 - 动效仅 transform/opacity，时长 90/160/240/360ms；`data-motion="off"` 时全部瞬时。
 
 ### Store 字段
@@ -173,7 +177,7 @@ src/
 
 - 未登录点击歌曲会跳 `/app/settings/ncm` 登录页（登录拦截），登录态下的实际播放链路尚未走查。
 - Player 页在有歌词/流体背景/真实封面时的 800×600 布局尚未验证（需登录播放）。
-- SongRow 的喜欢/更多按钮已加 `focus-within` 可见，但整体键盘操作仍可继续打磨。
+- SongRow 已支持上下键跨行、Home/End、L 喜欢、Shift+F10/右键菜单；焦点环与更多快捷键仍可继续打磨。
 - 浏览器直开 Vite（非 Tauri）时 `@tauri-apps/plugin-store` 不可用，配置读取报错；仅用于 UI 预览。
 - `customJs` 通过 `new Function` 执行，属用户主动开启的高级功能，需保留风险提示。
 

@@ -1,3 +1,3 @@
 # User Interface
 
-除用户特别要求以外，尽量采用 `shadcn/vue v2` 的现有解决方案，可使用 `Tailwind CSS` 作为补充。
+UI 一律遵循 `prompts/UI-STANDARD.md`，组件统一使用 `src/components/kit/` 自研组件，不引入任何第三方 UI 组件库。

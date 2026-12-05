@@ -1,17 +1,18 @@
 {
-    "version": 1,
     "skills": {
-        "find-skills": {
-            "source": "vercel-labs/skills",
-            "sourceType": "github",
-            "skillPath": "skills/find-skills/SKILL.md",
-            "computedHash": "b146008599c31057cef1c145774cea5d5afb30e8f43fa802e47a4b461419aaaf"
+        "apple-design": {
+            "commit": "f3379aca87f2c25ce934a121aefc7c1d2e8b0cdb",
+            "computedHash": "ceecc9bd5ec0fe808baef63a9dafb384e92c9342ac15d6b61d7d3a0a6d8b5d14",
+            "skillPath": "SKILL.md",
+            "source": "dickwu/apple-design-skill",
+            "sourceType": "github"
         },
-        "shadcn-vue": {
-            "source": "unovue/shadcn-vue",
-            "sourceType": "github",
-            "skillPath": "skills/shadcn-vue/SKILL.md",
-            "computedHash": "7037ba3c62e72d5324dbe0bfebe21d4fb8cb7aba5a2200dce96a797e948dc368"
+        "find-skills": {
+            "computedHash": "",
+            "skillPath": "skills/find-skills/SKILL.md",
+            "source": "vercel-labs/skills",
+            "sourceType": "github"
         }
-    }
+    },
+    "version": 2
 }

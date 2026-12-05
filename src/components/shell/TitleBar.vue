@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { ChevronLeft, ChevronRight, Search, Settings } from "@lucide/vue"
+import { ChevronLeft, ChevronRight, Minus, Search, Settings, Square, X } from "@lucide/vue"
 import { player } from "@/lib/player"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
@@ -67,6 +67,12 @@ async function closeWindow() {
     await getCurrentWindow().close()
 }
 
+function onTitlebarDblClick(event: MouseEvent) {
+    const target = event.target as HTMLElement | null
+    if (target?.closest("button, a, input")) return
+    void toggleMaximize()
+}
+
 function openPlayer() {
     if (route.name !== "player") router.push("/player")
 }
@@ -77,56 +83,52 @@ function openPlayer() {
         class="titlebar"
         :class="props.overlay ? 'titlebar--overlay' : ''"
         data-tauri-drag-region
+        @dblclick="onTitlebarDblClick"
     >
-        <div class="titlebar-left" data-tauri-drag-region>
-            <div class="traffic">
-                <button class="tl" aria-label="关闭窗口" @click="closeWindow">
-                    <span class="dot dot--close">
-                        <svg viewBox="0 0 12 12" aria-hidden="true">
-                            <path d="M3.5 3.5l5 5M8.5 3.5l-5 5" />
-                        </svg>
-                    </span>
-                </button>
-                <button class="tl" aria-label="最小化窗口" @click="minimize">
-                    <span class="dot dot--min">
-                        <svg viewBox="0 0 12 12" aria-hidden="true">
-                            <path d="M3 6h6" />
-                        </svg>
-                    </span>
-                </button>
-                <button class="tl" aria-label="最大化窗口" @click="toggleMaximize">
-                    <span class="dot dot--max">
-                        <svg viewBox="0 0 12 12" aria-hidden="true">
-                            <path d="M3.5 8.5v-5h5" />
-                            <path d="M8.5 3.5v5h-5" />
-                        </svg>
-                    </span>
-                </button>
-            </div>
+        <div class="zone zone--left" data-tauri-drag-region>
+            <button
+                type="button"
+                class="brand-mark"
+                aria-label="Flozen 首页"
+                title="Flozen 首页"
+                @click="router.push('/app')"
+            >
+                <span class="brand-glyph">F</span>
+            </button>
+
+            <span class="hairline" aria-hidden="true" />
 
             <div class="nav-group">
-                <AppIconButton
-                    label="后退"
-                    size="sm"
+                <button
+                    type="button"
+                    class="chrome-btn"
+                    aria-label="后退"
+                    title="后退"
                     :disabled="!canBack"
-                    class="nav-btn"
                     @click="router.back()"
                 >
                     <ChevronLeft :size="15" />
-                </AppIconButton>
-                <AppIconButton
-                    label="前进"
-                    size="sm"
+                </button>
+                <button
+                    type="button"
+                    class="chrome-btn"
+                    aria-label="前进"
+                    title="前进"
                     :disabled="!canForward"
-                    class="nav-btn"
                     @click="router.forward()"
                 >
                     <ChevronRight :size="15" />
-                </AppIconButton>
+                </button>
+            </div>
+
+            <div class="crumb">
+                <span class="crumb-title">{{ title }}</span>
             </div>
         </div>
 
-        <div class="titlebar-center" data-tauri-drag-region>
+        <div class="drag-fill" data-tauri-drag-region />
+
+        <div class="zone zone--right" data-tauri-drag-region>
             <button
                 v-if="showChip"
                 type="button"
@@ -138,34 +140,57 @@ function openPlayer() {
                     :src="cover"
                     :alt="song?.al.name ?? ''"
                     rounded="xs"
-                    class="h-4 w-4 shrink-0"
+                    class="h-[18px] w-[18px] shrink-0"
                 />
-                <span class="min-w-0 truncate text-[11px] font-medium">{{ song?.name }}</span>
-                <span class="hidden min-w-0 truncate text-[11px] text-muted-foreground sm:inline">
-                    {{ artists }}
-                </span>
-                <AppEqualizer
-                    :playing="player.playing"
-                    :bars="3"
-                    class="ml-0.5 shrink-0 text-primary"
-                />
+                <span class="now-chip-title">{{ song?.name }}</span>
+                <span class="now-chip-artist">{{ artists }}</span>
+                <AppEqualizer :playing="player.playing" :bars="3" class="now-chip-eq shrink-0" />
             </button>
-            <span v-else class="title-text">{{ title }}</span>
-        </div>
 
-        <div class="titlebar-right" data-tauri-drag-region>
-            <AppIconButton label="搜索（⌘K）" size="sm" class="nav-btn" @click="emit('search')">
+            <AppIconButton label="搜索（⌘K）" size="sm" class="tb-icon" @click="emit('search')">
                 <Search :size="15" />
             </AppIconButton>
             <AppIconButton
                 label="设置"
                 size="sm"
-                class="nav-btn"
+                class="tb-icon"
                 :active="String(route.name).startsWith('settings')"
                 @click="router.push('/app/settings')"
             >
                 <Settings :size="15" />
             </AppIconButton>
+
+            <span class="hairline hairline--before-window" aria-hidden="true" />
+
+            <div class="window-controls">
+                <button
+                    type="button"
+                    class="window-btn"
+                    aria-label="最小化窗口"
+                    title="最小化"
+                    @click="minimize"
+                >
+                    <Minus :size="14" :stroke-width="1.5" />
+                </button>
+                <button
+                    type="button"
+                    class="window-btn"
+                    aria-label="最大化窗口"
+                    title="最大化"
+                    @click="toggleMaximize"
+                >
+                    <Square :size="11" :stroke-width="1.5" />
+                </button>
+                <button
+                    type="button"
+                    class="window-btn window-btn--close"
+                    aria-label="关闭窗口"
+                    title="关闭"
+                    @click="closeWindow"
+                >
+                    <X :size="14" :stroke-width="1.6" />
+                </button>
+            </div>
         </div>
     </header>
 </template>
@@ -174,153 +199,215 @@ function openPlayer() {
 .titlebar {
     position: relative;
     z-index: 400;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
+    display: flex;
+    align-items: stretch;
+    width: 100%;
     height: var(--titlebar-h);
     flex-shrink: 0;
-    padding: 0 10px 0 14px;
-    background: var(--bg);
+    padding-left: 10px;
+    background: color-mix(in oklab, var(--bg) 88%, transparent);
+    border-bottom: 1px solid var(--sep);
     color: var(--fg-2);
     user-select: none;
+    backdrop-filter: blur(18px) saturate(1.25);
 }
 
 .titlebar--overlay {
     position: absolute;
     inset: 0 0 auto 0;
-    background: linear-gradient(to bottom, rgb(0 0 0 / 0.32), rgb(0 0 0 / 0));
-    color: rgb(255 255 255 / 0.82);
+    background: linear-gradient(to bottom, rgb(0 0 0 / 0.34), rgb(0 0 0 / 0));
+    border-bottom-color: transparent;
+    color: rgb(255 255 255 / 0.86);
+    backdrop-filter: none;
 }
 
-.titlebar-left,
-.titlebar-right {
+.zone {
     display: flex;
     align-items: center;
-    gap: 10px;
     min-width: 0;
+    height: 100%;
 }
 
-.titlebar-right {
-    justify-content: flex-end;
+.zone--left {
+    gap: 8px;
+    flex-shrink: 0;
 }
 
-.titlebar-center {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    max-width: 380px;
-    padding: 0 8px;
+.zone--right {
+    gap: 2px;
+    flex-shrink: 0;
+    padding-left: 6px;
 }
 
-/* ── traffic lights ── */
-.traffic {
-    display: flex;
-    align-items: center;
-    gap: 0;
-    margin-left: -4px;
+.drag-fill {
+    flex: 1;
+    min-width: 16px;
+    height: 100%;
 }
 
-.tl {
+.hairline {
+    width: 1px;
+    height: 16px;
+    flex-shrink: 0;
+    background: var(--sep);
+}
+
+.hairline--before-window {
+    margin: 0 4px 0 6px;
+}
+
+.brand-mark {
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 999px;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    box-shadow: var(--shadow-1);
+    transition:
+        filter 120ms ease,
+        transform 120ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-.dot {
-    display: grid;
-    place-items: center;
-    width: 12px;
-    height: 12px;
-    border-radius: 999px;
-    transition: filter 120ms ease;
+.brand-mark:hover {
+    filter: brightness(1.08);
 }
 
-.dot svg {
-    width: 12px;
-    height: 12px;
-    fill: none;
-    stroke: rgb(0 0 0 / 0.55);
-    stroke-width: 1.2;
-    stroke-linecap: round;
-    opacity: 0;
-    transition: opacity 120ms ease;
+.brand-mark:active {
+    transform: scale(0.94);
 }
 
-.traffic:hover .dot svg {
-    opacity: 1;
+.brand-glyph {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.02em;
 }
 
-.dot--close {
-    background: #ff5f57;
-}
-.dot--min {
-    background: #febc2e;
-}
-.dot--max {
-    background: #28c840;
+.titlebar--overlay .brand-mark {
+    background: rgb(255 255 255 / 0.18);
+    color: #fff;
+    box-shadow: none;
 }
 
-.tl:active .dot {
-    filter: brightness(0.82);
-}
-
-/* ── nav ── */
 .nav-group {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
 }
 
-.nav-btn {
+.chrome-btn {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
     color: var(--fg-2);
+    transition:
+        background-color 120ms ease,
+        color 120ms ease;
 }
 
-.titlebar--overlay .nav-btn {
-    color: rgb(255 255 255 / 0.72);
+.chrome-btn:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--fg) 8%, transparent);
+    color: var(--fg);
 }
 
-.titlebar--overlay .nav-btn:hover {
+.chrome-btn:disabled {
+    opacity: 0.28;
+    pointer-events: none;
+}
+
+.titlebar--overlay .chrome-btn {
+    color: rgb(255 255 255 / 0.74);
+}
+
+.titlebar--overlay .chrome-btn:hover:not(:disabled) {
     background: rgb(255 255 255 / 0.14);
     color: #fff;
 }
 
-/* ── center ── */
-.title-text {
+.crumb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin-left: 3px;
+    padding-right: 10px;
+}
+
+.crumb-title {
+    max-width: 180px;
+    overflow: hidden;
     font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.01em;
-    color: var(--fg-2);
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+    text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.titlebar--overlay .crumb-title {
+    color: rgb(255 255 255 / 0.92);
 }
 
 .now-chip {
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: 100%;
-    height: 24px;
+    max-width: 260px;
+    height: 26px;
+    margin-right: 4px;
     padding: 0 8px 0 4px;
+    border: 1px solid var(--sep);
     border-radius: 999px;
-    background: color-mix(in oklab, var(--fg) 6%, transparent);
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
     color: var(--fg);
     transition:
         background-color 160ms ease,
+        border-color 160ms ease,
         transform 120ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .now-chip:hover {
-    background: color-mix(in oklab, var(--fg) 10%, transparent);
+    background: var(--surface);
+    border-color: var(--sep-strong);
 }
 
 .now-chip:active {
     transform: scale(0.98);
 }
 
+.now-chip-title {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.now-chip-artist {
+    min-width: 0;
+    max-width: 96px;
+    overflow: hidden;
+    font-size: 10px;
+    color: var(--fg-3);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.now-chip-eq {
+    margin-left: 1px;
+    color: var(--accent);
+}
+
 .titlebar--overlay .now-chip {
     background: rgb(255 255 255 / 0.12);
+    border-color: rgb(255 255 255 / 0.16);
     color: #fff;
 }
 
@@ -328,7 +415,83 @@ function openPlayer() {
     background: rgb(255 255 255 / 0.18);
 }
 
-.titlebar--overlay .now-chip :deep(.text-muted-foreground) {
-    color: rgb(255 255 255 / 0.6);
+.titlebar--overlay .now-chip-artist {
+    color: rgb(255 255 255 / 0.58);
+}
+
+.titlebar--overlay .now-chip-eq {
+    color: #fff;
+}
+
+.tb-icon {
+    color: var(--fg-2);
+}
+
+.titlebar--overlay .tb-icon {
+    color: rgb(255 255 255 / 0.74);
+}
+
+.titlebar--overlay :deep(.tb-icon:hover) {
+    background: rgb(255 255 255 / 0.14);
+    color: #fff;
+}
+
+.window-controls {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    margin-left: 2px;
+}
+
+.window-btn {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 100%;
+    color: var(--fg-2);
+    transition:
+        background-color 120ms ease,
+        color 120ms ease;
+}
+
+.window-btn:hover {
+    background: color-mix(in oklab, var(--fg) 8%, transparent);
+    color: var(--fg);
+}
+
+.window-btn--close:hover {
+    background: #e81123;
+    color: #fff;
+}
+
+.titlebar--overlay .window-btn {
+    color: rgb(255 255 255 / 0.78);
+}
+
+.titlebar--overlay .window-btn:hover {
+    background: rgb(255 255 255 / 0.14);
+    color: #fff;
+}
+
+.titlebar--overlay .window-btn--close:hover {
+    background: #e81123;
+    color: #fff;
+}
+
+@media (max-width: 760px) {
+    .now-chip {
+        display: none;
+    }
+
+    .crumb-title {
+        max-width: 120px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .brand-mark,
+    .now-chip {
+        transition: none;
+    }
 }
 </style>
