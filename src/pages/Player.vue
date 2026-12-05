@@ -216,12 +216,12 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 
 <style scoped>
 .root {
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: calc(-1 * var(--titlebar-h)) 0 0 0;
+    z-index: 300;
     display: grid;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr;
-    position: relative;
     overflow: hidden;
     min-width: 0;
     padding-top: var(--titlebar-h);

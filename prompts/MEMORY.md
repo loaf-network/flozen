@@ -63,6 +63,14 @@
 
 ### 最近完成
 
+### 2026-12-05 第三轮 UI 修复
+
+- **播放页抽屉动画**：`src/App.vue` 以 `<RouterView v-slot>` + `<Transition>` 根据路由名切换 `page/player/player-back`，并增加固定高度 `.titlebar-slot` 防止播放页覆盖标题栏时布局跳变；`src/pages/Player.vue` 的 `.root` 改为 `position:absolute; inset:calc(-1*var(--titlebar-h)) 0 0 0; z-index:300`，`src/style.css` 的进出位移改为 `translateY(calc(100% + var(--titlebar-h)))`，底层页面轻微缩放。
+- **真实音频电平条**：`src/lib/player.ts` 通过 `MediaElementAudioSourceNode` 的共享 `AnalyserNode`（`captureStream()`，fftSize 512，40Hz–12kHz 对数分频，32ms 节流与 0.72 平滑）导出 `getAudioLevels(count)`；`AppEqualizer.vue` 改为 rAF 读取真实频谱，上升快/回落慢；无分析数据时保持低幅静止，不再使用随机 CSS 动画。跨域源设置 `audio.crossOrigin="anonymous"`，加载失败自动去 CORS 重载；`preloadAudio` 同步设置。
+- **搜索框**：`src/pages/Search.vue` 的 `.search-inner` 改 `width:100%`，`.search-box` 改 `max-width:380px; width:100%; margin:0`，与内容左对齐，不再过宽或居中错位。
+- **侧栏收起滚动条**：`src/components/shell/AppSidebar.vue` 的 `.sidebar--collapsed .nav` 增加 `overflow-y:hidden; scrollbar-width:none` 并隐藏 WebKit 滚动条；`.nav` 设 `overflow-x:hidden`，展开态仍可滚动。
+- **验证**：`npm run lint` 通过；`npm run build` 成功（1936 modules）；Playwright 实测播放页打开/关闭 460ms 过渡正常，标题栏槽位与 `app-body` 无高度跳变。
+
 ### 2026-12-05 第二轮 UI 打磨（接续全应用重写）
 
 - **顶部操作栏重做**：`src/components/shell/TitleBar.vue` 改为 44px 紧凑左对齐单行工具栏——左侧品牌标 F + 发丝线 + 24px 前进/后退 + 页名，右侧播放胶囊 + 搜索/设置 + Windows 风格 36px 最小化/最大化/关闭；移除红黄绿交通灯与三段式居中布局，关闭键 hover 系统红，播放页为透明渐变覆盖层。播放页覆盖态额外移除 1px 底边，修复暗色背景下的细黑线。
