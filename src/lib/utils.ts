@@ -1,9 +1,29 @@
-import type { ClassValue } from "clsx"
-import { clsx } from "clsx"
-import { twMerge } from "tailwind-merge"
+type ClassValue =
+    string | number | boolean | null | undefined | ClassValue[] | Record<string, boolean>
 
-export function cn(...inputs: ClassValue[]) {
-    return twMerge(clsx(inputs))
+function collectClasses(value: ClassValue, out: string[]) {
+    if (value === null || value === undefined || typeof value === "boolean") {
+        return
+    }
+    if (typeof value === "string" || typeof value === "number") {
+        const text = String(value).trim()
+        if (text) out.push(text)
+        return
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) collectClasses(item, out)
+        return
+    }
+    for (const [name, enabled] of Object.entries(value)) {
+        if (enabled) out.push(name)
+    }
+}
+
+// 无依赖的 className 拼接：递归扁平化数组、过滤空值/布尔值，其余用空格拼接。
+export function cn(...inputs: ClassValue[]): string {
+    const classes: string[] = []
+    for (const input of inputs) collectClasses(input, classes)
+    return classes.join(" ")
 }
 
 // 均匀洗牌（Fisher-Yates）：返回新数组，不修改入参。

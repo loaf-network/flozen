@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import { Heart, MoreHorizontal, Play } from "@lucide/vue"
 import { player, formatTime } from "@/lib/player"
 import AppCover from "@/components/kit/AppCover.vue"
@@ -33,15 +33,116 @@ const menuItems = computed(() => [
     { key: "queue", label: "加入播放队列" },
     { key: "like", label: props.liked ? "取消喜欢" : "喜欢" },
 ])
+
+const rowRoot = ref<HTMLElement>()
+const playButton = ref<HTMLButtonElement>()
+const menuRef = ref<InstanceType<typeof AppMenu> | null>(null)
+
+const ROW_SELECTOR = "[data-song-row]"
+const LIST_SELECTOR = '[role="list"], ul, ol'
+
+function isTextEntry(target: EventTarget | null) {
+    const el = target as HTMLElement | null
+    if (!el) return false
+    if (el.isContentEditable) return true
+    return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT"
+}
+
+function getRows(): HTMLElement[] {
+    const row = rowRoot.value
+    if (!row) return []
+
+    const list = row.closest<HTMLElement>(LIST_SELECTOR)
+    if (list) {
+        const rows = Array.from(list.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(
+            (item) => item.closest(LIST_SELECTOR) === list,
+        )
+        if (rows.includes(row)) return rows
+    }
+
+    let container: HTMLElement | null = row.parentElement
+    while (container) {
+        const rows = Array.from(container.querySelectorAll<HTMLElement>(ROW_SELECTOR))
+        if (rows.length > 1) return rows
+        container = container.parentElement
+    }
+    return [row]
+}
+
+function focusRow(row: HTMLElement) {
+    const button = row.querySelector<HTMLElement>("[data-song-row-play]")
+    if (!button) return
+    button.focus({ preventScroll: true })
+    button.scrollIntoView({ block: "nearest", inline: "nearest" })
+}
+
+function onKeydown(e: KeyboardEvent) {
+    const target = e.target as HTMLElement | null
+    if (!target || e.defaultPrevented) return
+    if (target.closest('[role="menu"]')) return
+    if (isTextEntry(target)) return
+
+    if (e.key === "Escape") {
+        const active = document.activeElement as HTMLElement | null
+        const current = active && rowRoot.value?.contains(active) ? active : target
+        if (
+            playButton.value &&
+            !playButton.value.contains(current) &&
+            rowRoot.value?.contains(current)
+        ) {
+            e.preventDefault()
+            e.stopPropagation()
+            playButton.value.focus()
+        }
+        return
+    }
+
+    if ((e.key === "l" || e.key === "L") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault()
+        emit("like", props.song)
+        return
+    }
+
+    if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+        e.preventDefault()
+        e.stopPropagation()
+        menuRef.value?.openMenu()
+        return
+    }
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const rows = getRows()
+        const row = rowRoot.value
+        if (!row) return
+        const index = rows.indexOf(row)
+        if (index === -1) return
+        const next = rows[index + (e.key === "ArrowDown" ? 1 : -1)]
+        if (next) focusRow(next)
+        return
+    }
+
+    if (e.key === "Home" || e.key === "End") {
+        e.preventDefault()
+        const rows = getRows()
+        const next = e.key === "Home" ? rows[0] : rows[rows.length - 1]
+        if (next) focusRow(next)
+    }
+}
 </script>
 
 <template>
     <div
+        ref="rowRoot"
+        data-song-row
         class="group flex h-12 items-center gap-3 rounded-md px-2 transition-colors duration-150 hover:bg-accent"
         :class="active && 'bg-primary/[0.07]'"
+        @keydown="onKeydown"
     >
         <button
+            ref="playButton"
             type="button"
+            data-song-row-play
             class="flex min-w-0 flex-1 items-center gap-3 text-left"
             :aria-label="`播放 ${song.name}`"
             @click="emit('play', song)"
@@ -110,13 +211,15 @@ const menuItems = computed(() => [
         <div
             class="shrink-0 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
         >
-            <AppMenu :items="menuItems" @select="emit('menu', $event, song)">
+            <AppMenu ref="menuRef" :items="menuItems" @select="emit('menu', $event, song)">
                 <template #trigger>
-                    <span
+                    <button
+                        type="button"
+                        aria-label="更多操作"
                         class="grid h-6 w-6 place-items-center rounded-sm text-muted-foreground hover:bg-accent"
                     >
                         <MoreHorizontal :size="14" />
-                    </span>
+                    </button>
                 </template>
             </AppMenu>
         </div>

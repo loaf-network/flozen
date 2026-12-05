@@ -70,19 +70,10 @@ function openPlaylist(id: number) {
 
 <template>
     <aside class="sidebar" :class="props.collapsed && 'sidebar--collapsed'">
-        <div class="brand">
-            <RouterLink to="/app" class="brand-mark" aria-label="Flozen 首页">
-                <span class="brand-glyph">F</span>
-            </RouterLink>
-            <span v-if="!props.collapsed" class="brand-name">Flozen</span>
-            <AppIconButton
-                v-if="!props.collapsed"
-                label="收起侧边栏"
-                size="sm"
-                class="ml-auto"
-                @click="emit('toggle')"
-            >
-                <PanelLeftClose :size="15" />
+        <div v-if="!props.collapsed" class="side-head">
+            <span class="side-label">音乐库</span>
+            <AppIconButton label="收起侧边栏" size="xs" @click="emit('toggle')">
+                <PanelLeftClose :size="14" />
             </AppIconButton>
         </div>
 
@@ -204,98 +195,74 @@ function openPlaylist(id: number) {
 }
 
 .sidebar--collapsed {
-    width: 64px;
+    width: var(--sidebar-w-collapsed);
 }
 
 /* 收起后所有行只留图标，居中显示 */
-.sidebar--collapsed .brand {
-    justify-content: center;
-    padding: 0;
-}
-
 .sidebar--collapsed .nav-item {
     justify-content: center;
     padding: 0;
 }
 
 .sidebar--collapsed .nav {
-    padding: 4px 10px 8px;
+    padding: 10px 10px 8px;
 }
 
 .sidebar--collapsed .foot {
     padding: 6px 10px 8px;
 }
 
-.brand {
+.side-head {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 44px;
-    padding: 0 8px 0 12px;
+    justify-content: space-between;
+    height: 38px;
     flex-shrink: 0;
+    padding: 6px 8px 0 16px;
 }
 
-.brand-mark {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    flex-shrink: 0;
-    border-radius: 7px;
-    background: var(--accent);
-    color: #fff;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
-}
-
-.brand-glyph {
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: -0.02em;
-}
-
-.brand-name {
-    font-size: 13px;
+.side-label {
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: 0.04em;
+    color: var(--fg-3);
 }
 
 .nav {
     flex: 1;
     min-height: 0;
-    padding: 4px 8px 8px;
+    padding: 4px 10px 10px;
 }
 
 .group + .group {
-    margin-top: 14px;
+    margin-top: 16px;
 }
 
 .group-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 24px;
-    padding: 0 4px 0 8px;
+    height: 26px;
+    padding: 0 4px 0 10px;
     margin-bottom: 2px;
 }
 
 .group-label {
     font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
     color: var(--fg-3);
 }
 
 .nav-item {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     width: 100%;
-    height: 30px;
-    padding: 0 8px;
-    border-radius: 6px;
-    font-size: 12.5px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--fg-2);
     transition:
@@ -309,7 +276,7 @@ function openPlaylist(id: number) {
 }
 
 .nav-item.is-active {
-    background: color-mix(in oklab, var(--fg) 9%, transparent);
+    background: var(--accent-soft);
     color: var(--fg);
 }
 
@@ -318,13 +285,13 @@ function openPlaylist(id: number) {
 }
 
 .nav-item--sub {
-    height: 32px;
-    font-size: 12px;
+    height: 34px;
+    font-size: 12.5px;
     font-weight: 400;
 }
 
 .empty-hint {
-    padding: 6px 8px;
+    padding: 6px 10px;
     font-size: 11px;
     color: var(--fg-3);
 }
@@ -334,16 +301,16 @@ function openPlaylist(id: number) {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 6px 8px 8px;
+    padding: 8px 10px 10px;
     border-top: 1px solid var(--sep);
 }
 
 .account {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 38px;
-    padding: 0 6px;
+    gap: 9px;
+    height: 42px;
+    padding: 0 8px;
     margin-top: 2px;
     border-radius: 7px;
     transition: background-color 120ms ease;

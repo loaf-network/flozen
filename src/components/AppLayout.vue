@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue"
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute } from "vue-router"
 import AppSidebar from "@/components/shell/AppSidebar.vue"
 import { loadConfig, saveConfig } from "@/lib/store"
@@ -8,9 +8,32 @@ const route = useRoute()
 const collapsed = ref(false)
 const mainEl = ref<HTMLElement>()
 
+function autoCollapse() {
+    if (window.innerWidth < 820) collapsed.value = true
+}
+
+function onKeydown(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault()
+        toggle()
+    }
+}
+
 onMounted(async () => {
-    const cfg = await loadConfig()
-    collapsed.value = Boolean(cfg.sidebarCollapsed) || window.innerWidth < 780
+    autoCollapse()
+    window.addEventListener("resize", autoCollapse, { passive: true })
+    window.addEventListener("keydown", onKeydown)
+    try {
+        const cfg = await loadConfig()
+        if (cfg.sidebarCollapsed) collapsed.value = true
+    } catch {
+        // 浏览器预览等没有 Tauri Store 的环境：保留按窗口宽度推断的状态
+    }
+})
+
+onBeforeUnmount(() => {
+    window.removeEventListener("resize", autoCollapse)
+    window.removeEventListener("keydown", onKeydown)
 })
 
 // 切页回到顶部，避免新页面停在上一页的滚动位置
@@ -24,7 +47,8 @@ watch(
 
 function toggle() {
     collapsed.value = !collapsed.value
-    void saveConfig("sidebarCollapsed", collapsed.value)
+    // 浏览器预览没有 Tauri Store，保存失败不应影响界面
+    void saveConfig("sidebarCollapsed", collapsed.value).catch(() => {})
 }
 </script>
 
