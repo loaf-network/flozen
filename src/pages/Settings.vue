@@ -1,78 +1,179 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
-import { ArrowRight, User, Headphones, Palette, Shield, Info, Wrench } from "@lucide/vue"
+import { Headphones, Info, Palette, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
+import { toast } from "vue-sonner"
+import PageHeader from "@/components/kit/PageHeader.vue"
+import AppCard from "@/components/kit/AppCard.vue"
+import AppListRow from "@/components/kit/AppListRow.vue"
+import AppEmpty from "@/components/kit/AppEmpty.vue"
+import AppButton from "@/components/kit/AppButton.vue"
+import SettingsGroup from "@/components/settings/SettingsGroup.vue"
+import { loadConfig, loadTheme, type ThemeMode } from "@/lib/store"
+import pkg from "../../package.json"
 
 const router = useRouter()
 
-const items = [
-    {
-        icon: User,
-        label: "Loaf Network 账号",
-        desc: "管理你的 Loaf Network 账号",
-        path: "/app/settings/loaf",
-    },
-    {
-        icon: Headphones,
-        label: "第三方平台账号",
-        desc: "管理已连接的音乐平台",
-        path: "/app/settings/ncm",
-    },
-    {
-        icon: Palette,
-        label: "外观",
-        desc: "主题与界面风格",
-        path: "/app/settings/appearance",
-    },
-    {
-        icon: Shield,
-        label: "隐私",
-        desc: "信息收集与数据共享",
-        path: "/app/settings/privacy",
-    },
-    {
-        icon: Wrench,
-        label: "工具箱",
-        desc: "窗口控制与实用工具",
-        path: "/app/settings/toolbox",
-    },
-    { icon: Info, label: "关于", desc: "版本信息与开源许可", path: "/app/settings/about" },
-]
+const THEME_LABEL: Record<ThemeMode, string> = {
+    light: "亮色",
+    dark: "暗色",
+    auto: "跟随系统",
+}
+
+const version = pkg.version
+const loading = ref(true)
+const failed = ref(false)
+const themeLabel = ref("")
+const ncmName = ref("")
+const agreed = ref(false)
+
+async function load() {
+    loading.value = true
+    failed.value = false
+    try {
+        const [config, mode] = await Promise.all([loadConfig(), loadTheme()])
+        themeLabel.value = THEME_LABEL[mode]
+        ncmName.value = config.ncmProfile?.nickname ?? ""
+        agreed.value = config.onboarded
+    } catch {
+        failed.value = true
+        toast.error("读取设置失败，请稍后重试。")
+    } finally {
+        loading.value = false
+    }
+}
+
+onMounted(load)
+
+function go(path: string) {
+    router.push(path)
+}
 </script>
 
 <template>
-    <div class="p-6">
-        <h1 class="text-xl font-bold tracking-normal mb-6">设置</h1>
-        <div class="flex flex-col gap-4">
-            <button
-                v-for="(item, idx) in items"
-                :key="item.label"
-                class="flex items-center gap-4 p-4 rounded-2xl border border-border/60 hover:bg-accent/30 hover:border-border transition-all text-left w-full"
-                @click="router.push(item.path)"
-            >
-                <div
-                    :class="[
-                        'size-10 rounded-xl flex items-center justify-center flex-shrink-0',
-                        idx === 0
-                            ? 'bg-blue-500/10 text-blue-500'
-                            : idx === 1
-                              ? 'bg-red-500/10 text-red-500'
-                              : idx === 2
-                                ? 'bg-purple-500/10 text-purple-500'
-                                : idx === 3
-                                  ? 'bg-green-500/10 text-green-500'
-                                  : idx === 4
-                                    ? 'bg-orange-500/10 text-orange-500'
-                                    : 'bg-muted text-muted-foreground',
-                    ]"
+    <div data-page="settings" class="page">
+        <PageHeader title="设置" description="管理账号、外观、隐私与应用信息。" />
+
+        <template v-if="loading">
+            <SettingsGroup label="账号" loading :rows="2" />
+            <SettingsGroup label="个性化" loading :rows="2" />
+            <SettingsGroup label="隐私" loading :rows="1" />
+            <SettingsGroup label="关于" loading :rows="1" />
+        </template>
+
+        <AppCard v-else-if="failed" :padded="false">
+            <AppEmpty title="无法读取设置" description="读取本地配置失败，请稍后重试。">
+                <template #icon><TriangleAlert :size="20" /></template>
+                <template #action>
+                    <AppButton size="sm" @click="load">重试</AppButton>
+                </template>
+            </AppEmpty>
+        </AppCard>
+
+        <template v-else>
+            <SettingsGroup label="账号" name="account">
+                <AppListRow
+                    title="Loaf Network 账号"
+                    subtitle="头像、昵称与云端同步"
+                    chevron
+                    @click="go('/app/settings/loaf')"
                 >
-                    <component :is="item.icon" :size="20" class="text-muted-foreground" />
-                </div>
-                <div class="flex-1 min-w-0">
-                    <p class="text-sm font-medium">{{ item.label }}</p>
-                    <p class="text-xs text-muted-foreground">{{ item.desc }}</p>
-                </div>
-                <ArrowRight :size="16" class="text-muted-foreground/50 flex-shrink-0" />
-            </button>
-        </div>
+                    <template #leading>
+                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
+                            <User :size="15" class="text-muted-foreground" aria-hidden="true" />
+                        </span>
+                    </template>
+                </AppListRow>
+                <AppListRow
+                    title="第三方平台账号"
+                    subtitle="网易云音乐等已连接平台"
+                    chevron
+                    @click="go('/app/settings/ncm')"
+                >
+                    <template #leading>
+                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
+                            <Headphones
+                                :size="15"
+                                class="text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                        </span>
+                    </template>
+                    <template #trailing>
+                        <span class="max-w-28 truncate text-[12px] text-muted-foreground">
+                            {{ ncmName || "未连接" }}
+                        </span>
+                    </template>
+                </AppListRow>
+            </SettingsGroup>
+
+            <SettingsGroup label="个性化" name="personalization">
+                <AppListRow
+                    title="外观"
+                    subtitle="主题、强调色、材质与动效"
+                    chevron
+                    @click="go('/app/settings/appearance')"
+                >
+                    <template #leading>
+                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
+                            <Palette :size="15" class="text-muted-foreground" aria-hidden="true" />
+                        </span>
+                    </template>
+                    <template #trailing>
+                        <span class="text-[12px] text-muted-foreground">{{ themeLabel }}</span>
+                    </template>
+                </AppListRow>
+                <AppListRow
+                    title="工具箱"
+                    subtitle="窗口控制与实用工具"
+                    chevron
+                    @click="go('/app/settings/toolbox')"
+                >
+                    <template #leading>
+                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
+                            <Wrench :size="15" class="text-muted-foreground" aria-hidden="true" />
+                        </span>
+                    </template>
+                </AppListRow>
+            </SettingsGroup>
+
+            <SettingsGroup label="隐私" name="privacy">
+                <AppListRow
+                    title="隐私"
+                    subtitle="信息收集、网络标识与数据共享"
+                    chevron
+                    @click="go('/app/settings/privacy')"
+                >
+                    <template #leading>
+                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
+                            <Shield :size="15" class="text-muted-foreground" aria-hidden="true" />
+                        </span>
+                    </template>
+                    <template #trailing>
+                        <span class="text-[12px] text-muted-foreground">
+                            {{ agreed ? "已同意" : "未同意" }}
+                        </span>
+                    </template>
+                </AppListRow>
+            </SettingsGroup>
+
+            <SettingsGroup label="关于" name="about">
+                <AppListRow
+                    title="关于 Flozen"
+                    subtitle="版本信息与开源许可"
+                    chevron
+                    @click="go('/app/settings/about')"
+                >
+                    <template #leading>
+                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
+                            <Info :size="15" class="text-muted-foreground" aria-hidden="true" />
+                        </span>
+                    </template>
+                    <template #trailing>
+                        <span class="text-[12px] text-muted-foreground">v{{ version }}</span>
+                    </template>
+                </AppListRow>
+            </SettingsGroup>
+        </template>
     </div>
 </template>

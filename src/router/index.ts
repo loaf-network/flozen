@@ -87,40 +87,4 @@ const router = createRouter({
     ],
 })
 
-function getDepth(path: string) {
-    return path.split("/").filter(Boolean).length
-}
-
-router.beforeEach((to) => {
-    const fromPath = router.currentRoute.value.path
-    const toParent = to.path.split("/").slice(0, 2).join("/")
-    const fromParent = fromPath.split("/").slice(0, 2).join("/")
-
-    // Player page: always use player transition
-    if (to.path === "/player") {
-        to.meta.transition = "player"
-        return
-    }
-    if (fromPath === "/player") {
-        to.meta.transition = "player-back"
-        return
-    }
-
-    // 同一父级下切换（如 Home ↔ Settings）用渐隐渐显
-    if (toParent === fromParent && toParent !== "") {
-        to.meta.transition = "fade"
-        return
-    }
-
-    const toDepth = getDepth(to.path)
-    const fromDepth = getDepth(fromPath)
-    if (toDepth > fromDepth) {
-        to.meta.transition = "slide-left"
-    } else if (toDepth < fromDepth) {
-        to.meta.transition = "slide-right"
-    } else {
-        to.meta.transition = "fade"
-    }
-})
-
 export default router

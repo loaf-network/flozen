@@ -224,6 +224,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     position: relative;
     overflow: hidden;
     min-width: 0;
+    padding-top: var(--titlebar-h);
     background: #000;
 }
 
@@ -482,5 +483,29 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     font-size: 14px;
     text-align: center;
     margin-top: 80px;
+}
+
+/* 矮窗口（默认 800x600）：收紧封面与间距，避免与标题栏/控件挤压 */
+@media (max-height: 720px) {
+    .left {
+        gap: 10px;
+        padding-top: 8px;
+        padding-bottom: 10px;
+    }
+    .cover {
+        width: clamp(150px, 30vw, 268px);
+    }
+    .name {
+        font-size: clamp(16px, 2.2vw, 22px);
+    }
+    .artist {
+        font-size: 13px;
+    }
+    .line {
+        padding: 8px 0;
+    }
+    .l--active {
+        padding: 10px 0;
+    }
 }
 </style>

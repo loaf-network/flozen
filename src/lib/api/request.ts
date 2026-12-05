@@ -8,10 +8,17 @@ function ts() {
 }
 
 let cachedIP = ""
-let ipLoading: Promise<string> | null = null
 
 // IPv4 严格校验（含 0-255 段范围），避免缓存/解析到非 IP 内容
 const IP_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+
+// 同步缓存：让首个请求就能带上 realIP，而不必等待任何网络往返
+try {
+    const saved = localStorage.getItem("flozen-ip")
+    if (saved && IP_RE.test(saved)) cachedIP = saved
+} catch {
+    /* ignore */
+}
 
 // 公网 IP 获取源（依次尝试，均为 JSON 结构，避免文本解析歧义）
 const IP_SOURCES = [
@@ -20,42 +27,61 @@ const IP_SOURCES = [
     "https://myip.ipip.net/json",
 ]
 
-// 获取公网 IP（force=true 时忽略缓存与已存配置，重新从数据源获取）
+let ipLoading: Promise<string> | null = null
+
+/**
+ * 获取公网 IP。
+ * 注意：`post()` **绝不等待** 本函数 —— IP 只用于后端风控参数，
+ * 缺失时后端仍可正常响应；等待它会让首个请求被拖慢最多 15 秒。
+ */
 export async function getRealIP(force = false): Promise<string> {
     if (!force && cachedIP) return cachedIP
     if (ipLoading) return ipLoading // 并发去重：首轮多个请求共享同一次获取
     ipLoading = (async () => {
-        const config = await loadConfig()
-        // 复用已缓存 IP，但必须通过格式校验（旧版本可能存入了错误内容）
-        if (!force && config.realIP && IP_RE.test(config.realIP)) {
-            cachedIP = config.realIP
-            return cachedIP
-        }
-        for (const src of IP_SOURCES) {
-            try {
-                const res = await fetch(src, { signal: AbortSignal.timeout(5000) })
-                const data = await res.json()
-                const ip = typeof data === "string" ? data : data?.ip
-                if (typeof ip === "string" && IP_RE.test(ip)) {
-                    cachedIP = ip
-                    await saveConfig("realIP", cachedIP)
-                    return cachedIP
-                }
-            } catch {
-                // 尝试下一个数据源
+        try {
+            const config = await loadConfig()
+            // 复用已缓存 IP，但必须通过格式校验（旧版本可能存入了错误内容）
+            if (!force && config.realIP && IP_RE.test(config.realIP)) {
+                cachedIP = config.realIP
+                return cachedIP
             }
+            for (const src of IP_SOURCES) {
+                try {
+                    const res = await fetch(src, { signal: AbortSignal.timeout(4000) })
+                    const data = await res.json()
+                    const ip = typeof data === "string" ? data : data?.ip
+                    if (typeof ip === "string" && IP_RE.test(ip)) {
+                        cachedIP = ip
+                        try {
+                            localStorage.setItem("flozen-ip", ip)
+                        } catch {
+                            /* ignore */
+                        }
+                        await saveConfig("realIP", cachedIP)
+                        return cachedIP
+                    }
+                } catch {
+                    // 尝试下一个数据源
+                }
+            }
+            return ""
+        } finally {
+            ipLoading = null
         }
-        return ""
     })()
-    try {
-        return await ipLoading
-    } finally {
-        ipLoading = null
-    }
+    return ipLoading
+}
+
+/** 后台预热 IP，不阻塞调用方 */
+export function warmRealIP() {
+    if (cachedIP) return
+    void getRealIP().catch(() => "")
 }
 
 export async function post<T>(path: string, params?: Record<string, string>): Promise<T> {
-    const realIP = await getRealIP()
+    // 关键：同步取用缓存；没有就立刻放行并在后台解析，绝不 await
+    if (!cachedIP) warmRealIP()
+    const realIP = cachedIP
     const query = new URLSearchParams({ timestamp: String(ts()) })
     if (realIP) query.set("realIP", realIP)
     const body = new URLSearchParams(params)
@@ -64,7 +90,9 @@ export async function post<T>(path: string, params?: Record<string, string>): Pr
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body,
+        signal: AbortSignal.timeout(15000),
     })
+    if (!r.ok) throw new Error(`HTTP ${r.status} · ${path}`)
     const raw = await r.json()
     // jelly 后端对部分接口（如歌单写操作、登录轮询）返回 {status, body, cookie} 包装结构。
     // 仅当同时存在 status 与 body 字段时判定为包装，避免误伤普通接口。

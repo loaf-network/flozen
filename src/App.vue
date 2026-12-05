@@ -1,54 +1,52 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRoute } from "vue-router"
-import { Toaster } from "@/components/ui/sonner"
-import AppHeader from "@/components/AppHeader.vue"
-import MusicCapsule from "@/components/player/MusicCapsule.vue"
+import { Toaster } from "vue-sonner"
+import TitleBar from "@/components/shell/TitleBar.vue"
+import CommandPalette from "@/components/shell/CommandPalette.vue"
+import { applyTheme, getThemeSync, loadAppearance, loadTheme, watchSystemTheme } from "@/lib/store"
+import { applyCustomization, installCustomizeApi } from "@/lib/customize"
 import "vue-sonner/style.css"
 
 const route = useRoute()
-const onPlayer = computed(() => route.name === "player")
 const onSplash = computed(() => route.name === "splash")
-const transitionName = computed(() => (route.meta.transition as string) || "fade")
-const transitionMode = computed(() =>
-    transitionName.value.startsWith("player") ? undefined : "out-in",
-)
+const onPlayer = computed(() => route.name === "player")
+const palette = ref(false)
 
-const STORAGE_KEY = "flozen-theme"
+installCustomizeApi()
 
-function applyTheme(mode: string) {
-    const isDark =
-        mode === "auto"
-            ? window.matchMedia("(prefers-color-scheme: dark)").matches
-            : mode === "dark"
-    document.documentElement.classList.toggle("dark", isDark)
+function onKeydown(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        palette.value = !palette.value
+    }
 }
 
-onMounted(() => {
-    const stored = localStorage.getItem(STORAGE_KEY) ?? "dark"
-    applyTheme(stored)
+// 首帧用 localStorage 同步缓存立即上色，避免启动闪烁
+applyTheme(getThemeSync())
+watchSystemTheme()
 
-    if (stored === "auto") {
-        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-            applyTheme("auto")
-        })
-    }
+onMounted(async () => {
+    // 再用 Tauri Store 的权威值纠正（Store 是主题的唯一数据源）
+    applyTheme(await loadTheme())
+    // 外观（强调色/玻璃/动效/密度）+ 用户自定义 CSS/JS
+    applyCustomization(await loadAppearance())
+    window.addEventListener("keydown", onKeydown)
 })
+
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 </script>
 
 <template>
     <div class="app-root">
-        <AppHeader v-if="!onSplash" />
-        <div class="app-content" :class="{ 'is-player': onPlayer }">
-            <router-view v-slot="{ Component }">
-                <Transition :name="transitionName" :mode="transitionMode">
-                    <component :is="Component" />
-                </Transition>
-            </router-view>
+        <TitleBar v-if="!onSplash" :overlay="onPlayer" @search="palette = true" />
+        <div class="app-body">
+            <RouterView />
         </div>
-        <MusicCapsule v-if="!onSplash" />
     </div>
-    <Toaster />
+
+    <CommandPalette v-if="!onSplash" v-model="palette" />
+    <Toaster position="bottom-center" :duration="2400" :visible-toasts="3" />
 </template>
 
 <style>
@@ -59,16 +57,20 @@ onMounted(() => {
     width: 100vw;
     height: 100vh;
     overflow: hidden;
+    background: var(--bg);
 }
 
-.app-content {
+.app-body {
     position: relative;
-    flex: 1;
     display: flex;
-    flex-direction: column;
+    flex: 1;
     min-height: 0;
 }
-.app-content.is-player {
-    background: #000;
+
+/* vue-sonner 使用语义 token，跟随主题 */
+:root {
+    --normal-bg: var(--surface);
+    --normal-text: var(--fg);
+    --normal-border: var(--sep);
 }
 </style>

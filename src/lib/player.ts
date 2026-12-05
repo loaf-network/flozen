@@ -169,9 +169,19 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 let lastTimeSave = 0
 
 // ── 听歌打卡 & 提交播放状态 ──
+// 提交播放状态的间隔（毫秒）
+const SUBMIT_INTERVAL = 30000
 let scrobbleTimer: ReturnType<typeof setTimeout> | null = null
+// 上次提交播放状态的时刻，基准统一为 nowMs()（见下），不可混用 Date.now()
 let lastSubmitTime = 0
 let currentSessionId = ""
+
+// 播放器内部所有「间隔判断」的统一时间基准：自页面加载起算的单调时钟。
+// 注意：曾因此处与 updateTime 混用 Date.now()（Unix 纪元）与 performance.now()
+// 两套纪元，导致 30 秒节流判断恒为 false，播放状态每首歌只在开头提交一次。
+function nowMs() {
+    return performance.now()
+}
 
 function generateSessionId(): string {
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -193,12 +203,14 @@ async function scrobbleSong(song: SearchSong, time: number) {
 }
 
 async function submitPlayState(song: SearchSong, progress: number) {
+    // 节流判断必须在任何 await 之前完成并立即占位：updateTime 由 rAF 以约 60fps 驱动，
+    // 若把判断放在 await loadConfig() 之后，首次请求返回前会有大量调用重复穿透。
+    const now = nowMs()
+    if (now - lastSubmitTime < SUBMIT_INTERVAL) return
+    lastSubmitTime = now
     try {
         const config = await loadConfig()
         if (!config.ncmCookie) return
-        const now = Date.now()
-        if (now - lastSubmitTime < 30000) return // 30秒内不重复提交
-        lastSubmitTime = now
         if (!currentSessionId) {
             currentSessionId = generateSessionId()
         }
@@ -359,7 +371,7 @@ function updateTime() {
     if (player.lyrics.length > 0) {
         player.currentLyricIndex = getCurrentLine(player.lyrics, player.currentTime)
     }
-    const now = performance.now()
+    const now = nowMs()
     if (now - lastMediaSync > 2000) {
         lastMediaSync = now
         updateMedia({ position: player.currentTime })
@@ -368,8 +380,8 @@ function updateTime() {
         lastTimeSave = now
         savePlayerSnapshot(snapshot())
     }
-    // 定期提交播放状态（每30秒）
-    if (player.currentSong && player.playing && now - lastSubmitTime > 30000) {
+    // 定期提交播放状态（每 30 秒），节流由 submitPlayState 内部统一把关
+    if (player.currentSong && player.playing && now - lastSubmitTime >= SUBMIT_INTERVAL) {
         submitPlayState(player.currentSong, Math.floor(player.currentTime))
     }
     // 快结束时提前准备下一首（音频 + 歌词）
@@ -433,7 +445,8 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
     invalidatePlan()
     preloadFailedId = -1
     currentSessionId = generateSessionId()
-    lastSubmitTime = 0
+    // 以当前时刻为起点，首次提交将发生在播放约 30 秒后，避免开头提交 progress≈0 的无效记录
+    lastSubmitTime = nowMs()
 
     // 清除之前的打卡定时器
     if (scrobbleTimer) {
@@ -712,7 +725,9 @@ export function clearQueue() {
 }
 
 export function setQueue(songs: SearchSong[], startIndex = 0) {
-    player.queue = songs
+    // 必须拷贝：直接持有调用方数组会让 removeFromQueue / moveQueueItem 等原地操作
+    // 反向改写调用方的数据（例如歌单缓存里的 songs），造成歌单顺序/内容被莫名破坏
+    player.queue = [...songs]
     player.queueIndex = startIndex
     playedShuffleIds.clear()
     invalidatePlan()
