@@ -89,6 +89,237 @@ export const player = reactive<PlayerState>({
     loading: false,
 })
 
+// ── 实时音频频谱（顶部音乐胶囊电平条） ──
+// 用 captureStream() 把 <audio> 的输出“旁路”复制一份给 AnalyserNode：
+// - Chromium/WebView2 对跨域媒体调用 captureStream() 会抛 SecurityError，必须让媒体以
+//   CORS 模式加载（网易云 CDN 返回 Access-Control-Allow-Origin: *）。这里在换源时先带
+//   crossOrigin="anonymous"；极少数不支持 CORS 的源由 error 监听器自动去掉 crossOrigin
+//   重载同一地址，保证任何情况下都不会没声音（代价是这类源没有频谱）。
+// - 不把元素输出改接到 Web Audio 图；captureStream 的画面旁路后经 0 增益 sink 拉取，
+//   不会与元素自身输出叠加成回声。
+// - 仅当 captureStream 不可用时才回退 createMediaElementSource，且只允许同源 / blob /
+//   data 媒体进入该回退：跨域媒体经 MediaElementSource 会被静音，宁可没有频谱也不能没声音。
+// - AudioContext / AnalyserNode / Uint8Array 全局惰性单例，多个 AppEqualizer 共用；
+//   换源时重建（captureStream 的 MediaStreamTrack 会随 audio.src 改变而结束）。
+
+type CaptureStreamAudio = HTMLAudioElement & {
+    captureStream?: () => MediaStream
+    mozCaptureStream?: () => MediaStream
+    webkitCaptureStream?: () => MediaStream
+}
+
+let audioCtx: AudioContext | null = null
+let analyserNode: AnalyserNode | null = null
+let analyserSource: AudioNode | null = null
+let analyserData: Uint8Array | null = null
+let analyserFailed = false
+let lastAnalyserAttempt = 0
+let lastResumeAttempt = 0
+
+// 当前 audio.src（规范化后的绝对地址）与 CORS 降级标记；每次换源重置
+let currentAudioSrc = ""
+let corsRetried = false
+
+function resetAnalyser(): void {
+    try {
+        analyserSource?.disconnect()
+    } catch {
+        /* 已断开 */
+    }
+    analyserSource = null
+    analyserNode = null
+    analyserData = null
+    analyserFailed = false
+    lastAnalyserAttempt = 0
+    if (audioCtx) {
+        const ctx = audioCtx
+        audioCtx = null
+        void ctx.close().catch(() => {})
+    }
+}
+
+// 主播放器统一换源：优先 CORS 模式，失败时由 error 监听器自动降级重载
+function setAudioSource(url: string): void {
+    resetAnalyser()
+    currentAudioSrc = url
+    corsRetried = false
+    if (typeof (audio as CaptureStreamAudio).captureStream === "function") {
+        audio.crossOrigin = "anonymous"
+    } else {
+        audio.removeAttribute("crossorigin")
+    }
+    audio.src = url
+    currentAudioSrc = audio.src
+}
+
+// 频谱读取节流：约 30fps，多个电平条同帧调用时共享同一份结果
+const LEVELS_INTERVAL = 32
+
+interface LevelCacheEntry {
+    levels: number[]
+    updatedAt: number
+}
+
+const levelsCache = new Map<number, LevelCacheEntry>()
+
+function getAudioContextCtor(): typeof AudioContext | null {
+    if (typeof window === "undefined") return null
+    if (typeof AudioContext !== "undefined") return AudioContext
+    const w = window as Window & { webkitAudioContext?: typeof AudioContext }
+    return w.webkitAudioContext ?? null
+}
+
+// createMediaElementSource 会接管元素输出，跨域媒体会被 Web Audio 置为静音；
+// 只有媒体确定同源（或 blob/data/file）时才允许走这条回退。
+function canUseElementSource(): boolean {
+    try {
+        if (!audio.currentSrc) return false
+        const url = new URL(audio.currentSrc, window.location.href)
+        if (url.protocol === "blob:" || url.protocol === "data:" || url.protocol === "file:") {
+            return true
+        }
+        return url.origin === window.location.origin
+    } catch {
+        return false
+    }
+}
+
+function ensureAnalyser(): AnalyserNode | null {
+    if (analyserNode) return analyserNode
+    if (analyserFailed || typeof window === "undefined") return null
+    const now = performance.now()
+    // 刚切歌时 captureStream 可能还没有音轨，限频重试，避免每帧创建 AudioContext
+    if (now - lastAnalyserAttempt < 500) return null
+    lastAnalyserAttempt = now
+
+    const Ctor = getAudioContextCtor()
+    if (!Ctor) {
+        analyserFailed = true
+        return null
+    }
+
+    let ctx: AudioContext | null = null
+    try {
+        ctx = new Ctor()
+        const analyser = ctx.createAnalyser()
+        // fftSize 512 → 256 个频格；48kHz 下约 94Hz/格，覆盖 40Hz~12kHz 的主要能量区域
+        analyser.fftSize = 512
+        analyser.smoothingTimeConstant = 0.72
+        analyser.minDecibels = -85
+        analyser.maxDecibels = -25
+
+        let source: AudioNode | null = null
+        let sink: GainNode | null = null
+        const captureAudio = audio as CaptureStreamAudio
+        const capture =
+            captureAudio.captureStream ??
+            captureAudio.mozCaptureStream ??
+            captureAudio.webkitCaptureStream
+        if (typeof capture === "function") {
+            const stream = capture.call(audio)
+            if (stream.getAudioTracks().length > 0) {
+                source = ctx.createMediaStreamSource(stream)
+                source.connect(analyser)
+                // 不直接连 destination（否则会与元素自身输出叠加成回声）；
+                // 经 0 增益的 sink 拉取音频图，保证 AnalyserNode 持续被处理。
+                sink = ctx.createGain()
+                sink.gain.value = 0
+                analyser.connect(sink)
+                sink.connect(ctx.destination)
+            } else {
+                void ctx.close()
+                return null
+            }
+        }
+
+        if (!source) {
+            if (!canUseElementSource()) {
+                void ctx.close()
+                analyserFailed = true
+                return null
+            }
+            // 回退：MediaElementSource 接管了 <audio> 输出，必须接回 destination 才有声音
+            source = ctx.createMediaElementSource(audio)
+            source.connect(analyser)
+            analyser.connect(ctx.destination)
+        }
+
+        // 自动播放策略可能让 AudioContext 初始为 suspended；播放中的后续调用会再尝试恢复
+        if (ctx.state === "suspended") void ctx.resume().catch(() => {})
+
+        audioCtx = ctx
+        analyserNode = analyser
+        analyserSource = source
+        analyserData = new Uint8Array(analyser.frequencyBinCount)
+        return analyser
+    } catch {
+        // 创建/连接失败（如跨域 captureStream 被拒绝）时释放已创建的上下文，避免泄漏
+        if (ctx) void ctx.close().catch(() => {})
+        analyserFailed = true
+        return null
+    }
+}
+
+/**
+ * 读取当前音频的实时频谱，返回 count 个 0..1 的归一化频段值（低频 → 高频）。
+ * 非浏览器 / AudioContext 被阻塞 / 尚未播放 / 分析不可用时返回全 0，调用方保持静止即可。
+ */
+export function getAudioLevels(count: number): number[] {
+    const n = Math.max(1, Math.min(32, Math.floor(count) || 1))
+    let entry = levelsCache.get(n)
+    if (!entry) {
+        entry = { levels: new Array<number>(n).fill(0), updatedAt: 0 }
+        levelsCache.set(n, entry)
+    }
+    const levels = entry.levels
+    if (typeof window === "undefined") return levels
+
+    const now = performance.now()
+    if (now - entry.updatedAt < LEVELS_INTERVAL) return levels
+
+    const hasSignal =
+        !audio.paused && !audio.ended && audio.readyState >= 2 && Boolean(audio.currentSrc)
+    const analyser = hasSignal ? ensureAnalyser() : null
+    // 自动播放策略可能让 AudioContext 停在 suspended：播放期间限频重试恢复
+    if (audioCtx && audioCtx.state === "suspended" && now - lastResumeAttempt > 1000) {
+        lastResumeAttempt = now
+        void audioCtx.resume().catch(() => {})
+    }
+    const data = analyserData
+    if (!analyser || !data || !audioCtx || !analyserSource) {
+        for (let i = 0; i < n; i++) levels[i] = 0
+        entry.updatedAt = now
+        return levels
+    }
+
+    analyser.getByteFrequencyData(data)
+    const binCount = analyser.frequencyBinCount
+    const nyquist = audioCtx.sampleRate / 2
+    const MIN_FREQ = 40
+    const MAX_FREQ = Math.min(12000, nyquist)
+    const ratio = MAX_FREQ / MIN_FREQ
+
+    for (let i = 0; i < n; i++) {
+        // 对数分段：低频段窄、高频段宽，更接近人耳对频率的感知
+        const f0 = MIN_FREQ * Math.pow(ratio, i / n)
+        const f1 = MIN_FREQ * Math.pow(ratio, (i + 1) / n)
+        let start = Math.floor((f0 / nyquist) * binCount)
+        let end = Math.ceil((f1 / nyquist) * binCount)
+        start = Math.max(0, Math.min(binCount - 1, start))
+        end = Math.max(start + 1, Math.min(binCount, end))
+
+        let sum = 0
+        for (let b = start; b < end; b++) sum += data[b]
+        const avg = sum / (end - start) / 255
+        // 高频天然能量偏低，按条的位置做轻微补偿；pow 曲线让小音量也有可见起伏
+        const gain = 1 + (n > 1 ? i / (n - 1) : 0) * 0.9
+        levels[i] = Math.min(1, Math.pow(avg * gain, 1.15))
+    }
+
+    entry.updatedAt = now
+    return levels
+}
+
 // ── 音质等级 ──
 
 export interface QualityOption {
@@ -236,6 +467,8 @@ let preloadFailedId = -1
 const preloadAudio = new Audio()
 preloadAudio.preload = "auto"
 preloadAudio.muted = true
+// 与主播放器一致的 CORS 模式：命中同一份缓存，也避免预加载与正式播放模式不一致
+preloadAudio.crossOrigin = "anonymous"
 
 function invalidatePlan() {
     plannedNextIndex = -1
@@ -416,6 +649,24 @@ audio.addEventListener("ended", () => {
     next()
 })
 audio.addEventListener("error", () => {
+    // CORS 模式的媒体加载失败（常见于不返回 ACAO 的第三方源）：自动去掉 crossOrigin
+    // 重载同一地址，宁可没有频谱也不能没声音；每个源只降级一次。
+    const failedSrc = audio.src
+    if (
+        !corsRetried &&
+        failedSrc &&
+        failedSrc === currentAudioSrc &&
+        audio.crossOrigin === "anonymous"
+    ) {
+        corsRetried = true
+        resetAnalyser()
+        audio.removeAttribute("crossorigin")
+        audio.src = failedSrc
+        currentAudioSrc = audio.src
+        audio.load()
+        audio.play().catch(() => {})
+        return
+    }
     player.loading = false
 })
 
@@ -462,7 +713,7 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
                 : null
         if (cached) {
             preloaded = null
-            audio.src = cached.url
+            setAudioSource(cached.url)
             lastPlayedSong = song
             player.actualQuality = cached.quality
             audio.play().catch(() => {})
@@ -491,7 +742,7 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
             rollbackCurrentSong()
             return
         }
-        audio.src = url
+        setAudioSource(url)
         lastPlayedSong = song
         player.actualQuality = quality
         audio.play().catch(() => {})
@@ -716,6 +967,9 @@ export function clearQueue() {
     player.lyrics = []
     player.currentLyricIndex = -1
     audio.pause()
+    resetAnalyser()
+    audio.removeAttribute("crossorigin")
+    currentAudioSrc = ""
     audio.src = ""
     clearMedia()
     setWindowTitle(null)

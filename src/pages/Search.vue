@@ -692,14 +692,14 @@ onBeforeUnmount(() => {
 }
 
 .search-inner {
-    max-width: 1440px;
-    margin: 0 auto;
+    width: 100%;
 }
 
 .search-box {
     position: relative;
-    max-width: 520px;
-    margin: 0 auto;
+    width: 100%;
+    max-width: 380px;
+    margin: 0;
 }
 
 .suggest-panel {

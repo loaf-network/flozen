@@ -206,6 +206,16 @@ function openPlaylist(id: number) {
 
 .sidebar--collapsed .nav {
     padding: 10px 10px 8px;
+    /* 收起态只有 4 个导航图标，不需要任何纵向滚动 */
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+/* WebKit/Chromium（WebView2）下同样彻底隐藏收起态滚动条 */
+.sidebar--collapsed .nav::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 .sidebar--collapsed .foot {
@@ -232,6 +242,9 @@ function openPlaylist(id: number) {
     flex: 1;
     min-height: 0;
     padding: 4px 10px 10px;
+    /* 宽度 240↔64px 过渡时避免内容横向溢出触发滚动条 */
+    overflow-x: hidden;
+    scrollbar-gutter: auto;
 }
 
 .group + .group {

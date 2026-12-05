@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute } from "vue-router"
 import { Toaster } from "vue-sonner"
 import TitleBar from "@/components/shell/TitleBar.vue"
@@ -12,6 +12,21 @@ const route = useRoute()
 const onSplash = computed(() => route.name === "splash")
 const onPlayer = computed(() => route.name === "player")
 const palette = ref(false)
+
+/** 根级路由切换方向：进入播放页 player，退出播放页 player-back，其余 page */
+type TransitionName = "page" | "player" | "player-back"
+const transitionName = ref<TransitionName>("page")
+let previousRouteName = route.name
+
+watch(
+    () => route.name,
+    () => {
+        const enteringPlayer = route.name === "player" && previousRouteName !== "player"
+        const leavingPlayer = previousRouteName === "player" && route.name !== "player"
+        transitionName.value = enteringPlayer ? "player" : leavingPlayer ? "player-back" : "page"
+        previousRouteName = route.name
+    },
+)
 
 installCustomizeApi()
 
@@ -39,9 +54,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 
 <template>
     <div class="app-root">
-        <TitleBar v-if="!onSplash" :overlay="onPlayer" @search="palette = true" />
+        <!-- 固定高度的标题栏槽位：播放页的 overlay 标题栏也保留占位，避免 app-body 高度突变 -->
+        <div v-if="!onSplash" class="titlebar-slot">
+            <TitleBar :overlay="onPlayer" @search="palette = true" />
+        </div>
         <div class="app-body">
-            <RouterView />
+            <RouterView v-slot="{ Component }">
+                <Transition :name="transitionName">
+                    <component :is="Component" />
+                </Transition>
+            </RouterView>
         </div>
     </div>
 
@@ -58,6 +80,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
     height: 100vh;
     overflow: hidden;
     background: var(--bg);
+}
+
+.titlebar-slot {
+    position: relative;
+    z-index: 400;
+    height: var(--titlebar-h);
+    flex-shrink: 0;
 }
 
 .app-body {
