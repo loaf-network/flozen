@@ -18,6 +18,7 @@
 - 图标统一使用 `@lucide/vue`，不要手写 SVG。
 - 界面尽量简洁，代码尽量精简。
 - 设置页分组标题（`SettingsGroup` 的 `h2`）不要额外加 `px-1`；它必须与 `AppCard` 及页面标题共用同一条左基线，否则 4px 偏移在 1.5×/2× DPI 下很明显。
+- 全屏 flex 弹层（如 `CommandPalette`）的外层必须显式写 `items-start`：只写 `justify-center` 时默认 `align-items: stretch` 会把弹窗纵向拉满。`pt-[14vh]` 只控制起始位置，不阻止拉伸。
 - **提示通知统一使用 sonner**（`vue-sonner`），不用 console.error/alert。`<Toaster />` 放在 `App.vue`。
 - 不要在 `App.vue` 里写过多内容。
 - 编写组件前检查 `src/components/kit/` 是否已有可复用组件。仅单页面使用的组件放在 `src/components/<page>/` 下。
@@ -63,6 +64,10 @@
 ## 工作总结
 
 ### 最近完成
+
+### 2026-12-05 第四轮 UI 修复
+
+- **搜索弹窗**：`src/components/shell/CommandPalette.vue` 外层类补 `items-start`。原因是外层是 `flex justify-center`（默认 `align-items: stretch`），`max-w-[560px]` 面板被纵向拉满整个窗口；修复后 1600×945 下弹窗高度按内容收缩（约 180px，空最近播放状态）。
 
 ### 2026-12-05 第三轮 UI 修复
 

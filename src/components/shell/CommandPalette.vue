@@ -109,7 +109,10 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 <template>
     <Teleport to="body">
         <Transition name="cmdk">
-            <div v-if="open" class="fixed inset-0 z-[420] flex justify-center px-6 pt-[14vh]">
+            <div
+                v-if="open"
+                class="fixed inset-0 z-[420] flex items-start justify-center px-6 pt-[14vh]"
+            >
                 <div
                     class="absolute inset-0 bg-black/25 backdrop-blur-[2px]"
                     @click="open = false"
