@@ -355,6 +355,11 @@ jobs:
 
     runs-on: ubuntu-latest
 
+    # gh CLI 在没有 checkout 的 job 里无法从 git 推断仓库，需显式指定 GH_REPO
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+
     steps:
       - name: Check build results
         id: check
@@ -376,18 +381,14 @@ jobs:
       # 全部构建成功：发布为正式版
       - name: Publish release (all builds succeeded)
         if: ${{ steps.check.outputs.status == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${{ github.ref_name }}" --draft=false --prerelease=false
 
       # 任一平台构建失败：发布为 pre-release，并在 body 顶部加警告块
       - name: Publish release as pre-release (build failed)
         if: ${{ steps.check.outputs.status == 'failed' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.ref_name }}"
-          BODY="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.body')"
+          BODY="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.body')"
           {
             printf '> [!WARNING]\n> 该版本未成功构建，无法正常使用。\n\n'
             printf '%s\n' "$BODY"

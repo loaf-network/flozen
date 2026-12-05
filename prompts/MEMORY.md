@@ -63,65 +63,27 @@
 
 ## 工作总结
 
-### 最近完成
+### 2026-12-06
 
-### 2026-12-05 第六轮 UI 微调
+- **README 重写**：改为纯文字极简排版，标题/简介居中、功能列表加 emoji；头部使用 `src-tauri/icons/128x128@2x.png` logo 和 shields.io 的 Release / Stars / License 徽章（蓝、黄、绿配色；不显示系统平台徽章）。
+- **README 修正**：修正错别字、Node.js 版本要求（ESLint 10 要求 `^20.19.0 || ^22.13.0 || >=24`）及 MiSans「主用字体」的不准确表述（程序不内置字体，优先使用系统已安装字体）。
+- **同步远端 main**：`feat/rewrite-2026` 已合并至 `origin/main`（`0b90da7`），本地 `main` 已快进；保留 `.github/workflows/release.yml` 与 `CHANGELOG.md` 的未提交修改。
+- **本地排除**：`.agents/skills/apple-design/`、`.claude/`、`.zcode/`、`.playwright-mcp/`、`CLAUDE.md` 已加入 `.git/info/exclude`，仅本机生效、不进仓库。
 
-- **设置列表行高**：`src/components/kit/AppListRow.vue` 默认行高由 44px 调整为 52px（紧凑态仍 36px），`src/components/settings/SettingsGroup.vue` 的加载骨架同步为 52px，文字上下留白更舒展；`prompts/UI-STANDARD.md` 的 AppListRow 规范同步更新。`npm run lint` 与 `npm run build` 均通过。
+### 2026-12-05
 
-### 2026-12-05 第五轮 UI 微调
+- **全应用重写（feat/rewrite-2026）**：建立 `prompts/UI-STANDARD.md`；新增 44px 紧凑标题栏、240/64px 可折叠侧栏、`src/components/kit/` 自研组件与统一页面结构；删除旧 UI 组件库及约 19.8MB 内置字体，主包 206.25→179.27 kB；`npm run lint` / `npm run build` 均通过。
+- **播放与交互打磨**：播放页抽屉过渡、真实音频电平条、播放队列拖拽、搜索框对齐、侧栏滚动条、设置列表 52px 行高及分组间距统一；`CommandPalette` 补 `items-start`，避免弹窗被纵向拉伸。
+- **依赖与体积**：移除 `@microsoft/clarity` 等追踪/分析功能；清理旧组件、死代码与冗余依赖。
 
-- **设置分组垂直节奏**：`src/components/settings/SettingsGroup.vue` 的分组标题到卡片间距按 UI-STANDARD 从 `mb-2` 改为 `mb-3`（12px）；列表容器移除 `py-1`，让 `AppListRow` 的列表行贴齐卡片上下边，避免第一行 hover 时上方留缝而底部贴边造成的上下间距不一致。`npm run lint` 与 `npm run build` 均通过。
+### 2026-08 功能与关键修复
 
-### 2026-12-05 第四轮 UI 修复
-
-- **搜索弹窗**：`src/components/shell/CommandPalette.vue` 外层类补 `items-start`。原因是外层是 `flex justify-center`（默认 `align-items: stretch`），`max-w-[560px]` 面板被纵向拉满整个窗口；修复后 1600×945 下弹窗高度按内容收缩（约 180px，空最近播放状态）。
-
-### 2026-12-05 第三轮 UI 修复
-
-- **播放页抽屉动画**：`src/App.vue` 以 `<RouterView v-slot>` + `<Transition>` 根据路由名切换 `page/player/player-back`，并增加固定高度 `.titlebar-slot` 防止播放页覆盖标题栏时布局跳变；`src/pages/Player.vue` 的 `.root` 改为 `position:absolute; inset:calc(-1*var(--titlebar-h)) 0 0 0; z-index:300`，`src/style.css` 的进出位移改为 `translateY(calc(100% + var(--titlebar-h)))`，底层页面轻微缩放。
-- **真实音频电平条**：`src/lib/player.ts` 通过 `MediaElementAudioSourceNode` 的共享 `AnalyserNode`（`captureStream()`，fftSize 512，40Hz–12kHz 对数分频，32ms 节流与 0.72 平滑）导出 `getAudioLevels(count)`；`AppEqualizer.vue` 改为 rAF 读取真实频谱，上升快/回落慢；无分析数据时保持低幅静止，不再使用随机 CSS 动画。跨域源设置 `audio.crossOrigin="anonymous"`，加载失败自动去 CORS 重载；`preloadAudio` 同步设置。
-- **搜索框**：`src/pages/Search.vue` 的 `.search-inner` 改 `width:100%`，`.search-box` 改 `max-width:380px; width:100%; margin:0`，与内容左对齐，不再过宽或居中错位。
-- **侧栏收起滚动条**：`src/components/shell/AppSidebar.vue` 的 `.sidebar--collapsed .nav` 增加 `overflow-y:hidden; scrollbar-width:none` 并隐藏 WebKit 滚动条；`.nav` 设 `overflow-x:hidden`，展开态仍可滚动。
-- **验证**：`npm run lint` 通过；`npm run build` 成功（1936 modules）；Playwright 实测播放页打开/关闭 460ms 过渡正常，标题栏槽位与 `app-body` 无高度跳变。
-
-### 2026-12-05 第二轮 UI 打磨（接续全应用重写）
-
-- **顶部操作栏重做**：`src/components/shell/TitleBar.vue` 改为 44px 紧凑左对齐单行工具栏——左侧品牌标 F + 发丝线 + 24px 前进/后退 + 页名，右侧播放胶囊 + 搜索/设置 + Windows 风格 36px 最小化/最大化/关闭；移除红黄绿交通灯与三段式居中布局，关闭键 hover 系统红，播放页为透明渐变覆盖层。播放页覆盖态额外移除 1px 底边，修复暗色背景下的细黑线。
-- **侧栏加宽**：`src/components/shell/AppSidebar.vue` 改为 240/64px，新增 38px「音乐库」标题与收起按钮，导航 32px、歌单 34px，选中态 `--accent-soft`；`AppLayout.vue` 在 <820px 自动收起，切页滚动复位。
-- **键盘操作**：`SongRow.vue` 支持 ArrowUp/Down 跨行、Home/End、Escape 归位、L 喜欢、Shift+F10/ContextMenu 菜单；`AppMenu.vue` 增加 focus trap、方向键循环、Home/End、Tab 退出、aria-haspopup/expanded 与焦点归还。
-- **依赖清理**：彻底移除旧 UI 组件库的全部依赖、`components.json`、对应技能目录与 `src/components/ui/`；`src/lib/utils.ts` 改为无依赖 `cn()`，主包从 206.25 kB 降至 179.27 kB（gzip 74.56→65.87 kB）。
-- **验证**：`npm run lint` 通过；`npm run build` 成功（14.47s，vue-tsc 0 错误）；浏览器 1040/800/760 宽度、亮/暗主题、播放页覆盖层与侧栏收起态均走查正常。
-
-### 2026-12-05 全应用重写（分支 feat/rewrite-2026，禁止 push）
-
-- **UI 标准**：新建 `prompts/UI-STANDARD.md`（44px 紧凑标题栏、240/64px 侧栏、`.t-*` 字阶、--dur 动效、玻璃与 reduced-motion/transparency 回退）；`src/style.css` 按标准重写，语义色令牌 + `.glass/.press/.skeleton/.page` 等基础类。
-- **性能修复**：删除 `src/style.css` 首行 Google Fonts Inter `@import` 与 4 个约 19.8MB 的 MiSans 字体；移除双层 `router-view` 与 `out-in` 过渡；`src/lib/api/request.ts` 的 realIP 改为后台 `warmRealIP()` 预热、不再 await 首个请求；`SplashScreen` 不再等待网络/账号刷新；`loadConfig()` 保留内存缓存。
-- **设计系统**：新增 `src/components/kit/` 自研组件（AppButton/AppIconButton/AppTooltip/AppInput/AppSwitch/AppCheckbox/AppSegmented/AppCard/AppListRow/AppTag/AppSkeleton/AppSpinner/AppEmpty/AppCover/AppMenu/AppSheet/PageHeader/SectionHeader/AppEqualizer）；删除旧 `src/components/ui/` 组件目录。
-- **新外壳**：`src/components/shell/TitleBar.vue`（44px 紧凑左对齐工具栏、品牌标/前进后退/页名、播放胶囊、⌘K、设置、Windows 风格窗口控制）；`AppSidebar.vue`（240/64px 可折叠、歌单并入侧栏）；`CommandPalette.vue`（⌘K 全局搜索）；`AppLayout.vue` 切页滚动复位 + 窄窗自动收起。
-- **页面重写**：Home/Discover/Search/PlaylistDetail/Landing/Settings + Appearance/Privacy/3RDAccount/LNProfile/Toolbox/About 全部改用 kit，补齐骨架/空态/错误重试/加载更多；新增 `components/discover/`（PlaylistCard/SectionError）与 `components/settings/`（SettingsGroup/SettingsRow/AccentSwatch）。
-- **播控改造**：重写 `PlayerControls.vue`，新增 `PlayerSlider.vue`（自写 pointer 滑块、键盘/滚轮/ARIA），保留随机/循环/音量/音质/VIP/喜欢/歌单/队列；`Player.vue` 仅加 `padding-top: var(--titlebar-h)` 与矮屏收紧，流体背景一行未动。
-- **自定义样式**：新增 `src/lib/customize.ts`，Appearance 页支持自定义 CSS/JS 编辑器；`window.flozen = { css, js, route }` 运行时 API，保存即注入，脚本可返回清理函数。
-- **清洁**：删除 `AppHeader.vue`、`PlaylistSidebar.vue`、`MusicCapsule.vue`、`LyricsPanel.vue`、`ZenIsland.vue`、`src/config.ts` 与整个旧 `ui/` 组件目录。
-- **验证**：`npm run lint` 通过；`vue-tsc --noEmit` 0 错误；`npm run build` 成功（主包 206.25 kB / gzip 74.56 kB，Player 23.90 kB，Search 18.00 kB）；Tauri 实机走查首页/发现/搜索/设置/隐私/外观/网易云账号及 800×600 响应式，亮/暗主题均正常。
-- **分支**：全部改动已在 `feat/rewrite-2026` 本地提交；用户明确禁止 `git push`，只允许本地 commit。
-
-- **移除 Microsoft Clarity（用户明确要求）**：彻底删除 `@microsoft/clarity` 依赖与 `src/lib/clarity.ts`，清理所有调用（App.vue、player.ts、ncmActions.ts、Search.vue）、隐私页与落地页的「Microsoft Clarity 使用分析」开关、store 的 `clarity` 字段、vite-env.d.ts 类型、.env 的 `VITE_CLARITY_ID`。**用户不希望应用中存在任何追踪/分析功能**，勿再引入
-
-- **第二轮审计 Bug 修复（Bug 1~5 + 死代码）**：打卡 30s 提交失效（`performance.now()`/`Date.now()` 混用，统一为 `nowMs()`，并把节流前置到 await 之前防 rAF 穿透）；随机播放污染歌单（新增 `shuffleArray()` Fisher-Yates，**并修根因：`setQueue()` 改 `[...songs]` 防御性拷贝**，此前队列与歌单缓存共享引用致 splice 反向改写）；发现页污染歌单缓存（`playlistCache` 加 `complete` 标记区分 `/playlist/detail` 部分曲目与 `/playlist/track/all` 完整曲目）；主题双写单读（`store.ts` 收敛为单一数据源，默认值统一 `auto`，顺带修 Appearance 页 matchMedia 监听器泄漏）；更新检查字符串比较（新增 `version.ts` `compareVersions`）；删 `ZenIsland`/`LyricsPanel`/`config.ts`/Rust `greet`；`loadConfig()` 加内存缓存+并发去重。**未做**：PR 期 CI（AGENTS.md 禁改 workflows）与在线更新（待用户决策）
-- **CI/构建优化**：`.github/workflows/release.yml` 改为 draft 先行——`create-release` 以 `draft: true` 挂起，新增 `finalize-release` 汇总 job（`if: always() && needs.create-release.result == 'success'`，防 create-release 失败时误操作）：全部平台构建成功 → `gh release edit --draft=false --prerelease=false` 发布正式版；**任一平台构建失败（result==failed）→ 发布为 pre-release，body 顶部插入 `> [!WARNING]` 警告块「该版本未成功构建，无法正常使用。」**（gh api 取原 body 前置拼接）；**任一平台 cancelled（手动取消）→ 不发布、draft 保留**。另修复既有 bug：macOS 交叉构建产物在 `target/<triple>/release/`，原上传 globs 指向 `target/release/`（且 `.app` 是目录）导致 dmg 从未上传，已改为 `x86_64-apple-darwin`/`aarch64-apple-darwin` 两个 dmg globs。前端构建警告清理：`vue-sonner`/`vue-router` 动态导入改静态（顺带修复 `useRouter()` 在 setTimeout 中 inject 失效跳转被吞的问题），仅剩 `smtc.ts` 动态导入 `player.ts` 的无害警告
-- **MusicCapsule 改为「收起圆钮 + hover 展开」**（悬浮胶囊遮挡问题的最终方案）：底部全宽条方案被用户否定（看不到胶囊/非胶囊形态）。现恢复 App.vue 全局 fixed 悬浮（left:20px bottom:24px z-index:200），但**默认收起为 52px 小圆钮**（仅封面，无封面时 Music 图标占位），完全位于 56px 侧边栏区域内、不遮主内容；**hover 才展开**（max-width 52→320px + gap 0→8px 过渡）显示歌名/歌手 + 上/下/播放按钮，info 收起 max-width:0 / 展开 140px，长歌名 ellipsis；点击封面或信息跳 /player。要点：收起态不遮挡、无留白、无全宽条
-- **SVIP 判定修复 + 会员状态展示**：`getVipLevel` 恢复 `musicPackage` 字段作为 SVIP 主判据（黑胶 SVIP 音乐包存在即 SVIP，redVipLevel≥7 兜底）——此前只信 `redVipLevel>=7` 导致真实 SVIP 被误判为普通 VIP；音质 Dialog 现展示「当前会员：黑胶 SVIP/VIP/非会员」便于自查
-- **API 响应归一化 + realIP 重写**：jelly 后端对部分接口（如 `/playlist/tracks`）返回 `{status, body, cookie}` 包装结构，`post()` 现自动解包 body（修复「添加成功却提示失败」的误判）；realIP 改用 ipify/ipinfo 多源 JSON 获取 + IPv4 格式校验，旧版本存入的错误缓存会被校验拦截并重新获取
-- **PlayerControls 增强（音质/会员 + 喜欢/歌单）**：音质按钮 + 6 档音质 Dialog（标准128K…超清母带）；会员三级限制（非会员≤极高、黑胶VIP≤无损、SVIP≤超清母带），`resolveEffectiveQuality` 降级 + `player.actualQuality` 如实显示；Heart 喜欢（`ncmActions.ts` toggleLike）+ ListPlus 加入歌单/新建（`AddToPlaylistDialog.vue`，错误原因透出）；新增 `ncmLikelist`/`ncmVipInfo` API
-- **搜索页增强**：`searchState.ts`（模块级 reactive 单例）保持搜索状态，路由切换自动接续 + searchSeq 竞态防护；修复 issue #1——`/search/suggest` 用 `artists`/`album`/`duration` 字段（与 `/cloudsearch` 的 `ar`/`al`/`dt` 不同），建议下拉按 `s.al.picUrl` 渲染导致 TypeError 整个搜索页崩溃，已归一化为标准 `SearchSong`（album 缺失兜底）+ 空图防御
-- **修复播放脱节（听到 A 显示 B）**：`play()` 先设 `player.currentSong` 再异步 `loadAndPlay`，URL 获取失败（VIP/无版权）时 currentSong 未回滚、audio 仍在播上一首，界面与音频脱节；快速连点切歌时慢请求也会覆盖 audio.src。修复：player.ts 新增 `lastPlayedSong`（成功切 src 时记录）+ `rollbackCurrentSong()`（失败时回滚 currentSong 与 queueIndex），并加 `loadSeq` 序号竞态防护——仅最新请求能切 audio.src/回滚/写歌词（`await fetchSongUrl` 与 `await ncmLyric` 后均检查 `seq !== loadSeq`）
-- **Issue Template 新增**：`.github/ISSUE_TEMPLATE/` 三个结构化表单（bug-report/feature-request/optimization，label: Bug/新功能/优化），无 title 字段、无 markdown 区块，checkboxes 自查清单置顶，bug 保留 2 项（搜索 Issue + 重启重登）、feature/optimization 各 1 项；文案统一中文标点；已用 Python 校验 YAML
-- **全功能播放器 + 队列/歌单管理**（从零构建）：NCM API 扩展 +9 函数；全局播放器 Store（player.ts：HTMLAudioElement + reactive 单例）；LRC 歌词解析（parseLrc + getCurrentLine）；PlayerControls 控制栏 + Player 全屏播放页（模糊封面背景 + 旋转动画，歌词已内联）；PlayQueuePanel 右侧抽屉（Teleport + 遮罩，draggable 拖拽排序、逐项删除/清空，`moveQueueItem`/`clearQueue`）；Playlists 列表/新建 + PlaylistDetail 详情/删除
-- **SMTC/系统媒体控件**：桌面 `navigator.mediaSession`（WebView2 原生映射 SMTC）+ 移动 tauri-plugin-media-session；`smtc.ts` 前端适配层，媒体键反控播放器，rAF 节流 2s 推进度；曾用 tauri-plugin-media 0.1.1 实测失败后移除
-- **播放页过渡体系**：App.vue 动态 `:name="route.meta.transition"`，player 抽屉式滑上（z-index 200 + 44px 头部补偿 + `cubic-bezier(0.32,0.72,0,1)`）；**坑**：`out-in` 要求页面单根节点（PlaylistDetail 曾多根导致过渡卡死）；scoped 样式特异性高于全局过渡类需 `!important` 定位
-- **独显渲染偏好（仅 Windows）**：lib.rs `list_gpus` + 注册表读写 `UserGpuPreferences`（GpuPreference=2）；**重要**：注册表只影响主进程，WebView2 渲染子进程需在 WebView 创建前注入环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force_high_performance_gpu`（见 lib.rs `apply_gpu_preference_env`）
-- **播放体验打磨**：下一首预加载 + 智能随机（rAF 距结束 <20s 预取 URL/歌词 + 静音 audio 预热，`invalidatePlan()` 失效）；播放状态持久化（playerPersist.ts：snapshot/history，恢复不自动播放）；发现页三榜（热歌/飙升/新歌，复用 playlistCache TTL 10min）；听歌打卡 `ncmScrobble` + `ncmSubmitPlayState`（sessionId 追踪）；VIP/版权按 fee 提示；首页最近播放（网格自适应 + 骨架屏 + 清除）；液体流动背景（四象限取色 blob）+ 开关；播放页键盘控制（空格/左右）；窗口标题动态更新；SplashScreen 简化
+- **播放器核心**：全局 `player` 单例、LRC 歌词、播放队列/歌单管理、音质与会员限制、喜欢/加入歌单、搜索状态保持、播放状态持久化、下一首预加载与智能随机。
+- **系统媒体控件**：桌面使用 `navigator.mediaSession`（WebView2 映射 SMTC），移动端 `tauri-plugin-media-session`；`tauri-plugin-media` 0.1.1 实测不可用，已移除。
+- **关键 Bug 修复**：听歌打卡 30s 失效（统一 `nowMs()` 并前置节流）；随机播放污染歌单（`shuffleArray()` + `setQueue()` 防御性拷贝）；发现页缓存污染（`playlistCache` 加 `complete` 标记）；主题双写单读（Tauri Store 为唯一权威源）；播放脱节（`lastPlayedSong` + `rollbackCurrentSong()` + `loadSeq` 竞态防护）；`loadConfig()` 加内存缓存。
+- **API / 账号**：统一解包 `{status, body, cookie}` 响应；realIP 多源校验；SVIP 判定恢复 `musicPackage`；搜索建议字段归一化，修复搜索页崩溃；新增 Issue 模板。
+- **平台与发布**：Windows 独显偏好需同时设置注册表与 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force_high_performance_gpu`；`target="_blank"` 外链依赖 `tauri-plugin-opener`，勿移除；release 工作流改为 draft + `finalize-release`，构建失败发 pre-release 并加警告，macOS dmg 路径已修复。
+- **待决策**：在线更新（`tauri-plugin-updater`）与 PR 期 CI 尚未实现；`.github/workflows/` 非明确要求不得修改。
 
 ### 项目结构 (模块化，2026-12-05 重写后)
 
