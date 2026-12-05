@@ -194,7 +194,7 @@
 | `AppCheckbox` | 16×16，`rounded-xs`，选中 accent + 勾 |
 | `AppSegmented` | 高 28，内凹底 `bg-muted`，选中项 `bg-surface` + `shadow-1`，滑动指示器 240ms |
 | `AppCard` | `bg-card` + 发丝线 + `rounded-lg` + `p-4`；可选 `interactive` |
-| `AppListRow` | 高 44（紧凑 36），左侧图标/封面，主副标题，右侧尾注/箭头；hover 整行提亮 |
+| `AppListRow` | 高 52（紧凑 36），左侧图标/封面，主副标题，右侧尾注/箭头；hover 整行提亮 |
 | `AppSheet` | 右侧抽屉 380px 或居中弹窗 420px，遮罩 `bg-black/25 + blur-2`，进入 240ms |
 | `AppTooltip` | 延迟 400ms，`bg-foreground text-background`，11px，`rounded-sm` |
 | `AppSkeleton` | 呼吸 1.4s，`bg-muted`，**形状必须与真实内容一致** |

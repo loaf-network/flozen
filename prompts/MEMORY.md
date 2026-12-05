@@ -65,9 +65,13 @@
 
 ### 最近完成
 
+### 2026-12-05 第六轮 UI 微调
+
+- **设置列表行高**：`src/components/kit/AppListRow.vue` 默认行高由 44px 调整为 52px（紧凑态仍 36px），`src/components/settings/SettingsGroup.vue` 的加载骨架同步为 52px，文字上下留白更舒展；`prompts/UI-STANDARD.md` 的 AppListRow 规范同步更新。`npm run lint` 与 `npm run build` 均通过。
+
 ### 2026-12-05 第五轮 UI 微调
 
-- **设置分组垂直节奏**：`src/components/settings/SettingsGroup.vue` 的分组标题到卡片间距按 UI-STANDARD 从 `mb-2` 改为 `mb-3`（12px）；列表容器移除 `py-1`，让 `AppListRow` 的 44px 行贴齐卡片上下边，避免第一行 hover 时上方留缝而底部贴边造成的上下间距不一致。`npm run lint` 与 `npm run build` 均通过。
+- **设置分组垂直节奏**：`src/components/settings/SettingsGroup.vue` 的分组标题到卡片间距按 UI-STANDARD 从 `mb-2` 改为 `mb-3`（12px）；列表容器移除 `py-1`，让 `AppListRow` 的列表行贴齐卡片上下边，避免第一行 hover 时上方留缝而底部贴边造成的上下间距不一致。`npm run lint` 与 `npm run build` 均通过。
 
 ### 2026-12-05 第四轮 UI 修复
 

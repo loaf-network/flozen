@@ -20,7 +20,7 @@ const emit = defineEmits<{ click: [] }>()
         type="button"
         :disabled="disabled"
         class="group flex w-full items-center gap-3 rounded-sm px-3 text-left transition-colors duration-150 hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
-        :class="compact ? 'h-9' : 'h-11'"
+        :class="compact ? 'h-9' : 'h-13'"
         @click="emit('click')"
     >
         <slot name="leading" />
