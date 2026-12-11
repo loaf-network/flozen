@@ -58,6 +58,7 @@ const routes = new Map([
     ["/scrobble", ["scrobble", { id: integer, sourceid: integer, time: true, cookie: true }]],
     ["/relay/play/state/submit", ["relay_play_state_submit", { id: integer, progress: true, playMode: true, type: /^song$/, sessionId: true, cookie: true }]],
     ["/personalized", ["personalized", { limit: integer }]],
+    ["/recommend/resource", ["recommend_resource", { cookie: true }]],
 ])
 
 let core
@@ -139,6 +140,7 @@ async function dispatch({ id, path, params }) {
         }
         query[key] = value
     }
+    if (name === "recommend_resource" && !query.cookie?.trim()) return outcomeLine(id, "error")
     if (name === "login_qr_create") {
         if (!query.key || !query.key.isWellFormed() || Buffer.byteLength(query.key) > 256) {
             return outcomeLine(id, "error")

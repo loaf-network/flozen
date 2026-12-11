@@ -153,6 +153,32 @@ export function getNcmAccount(cookie: string) {
     return post<UserAccountRes>("/user/account", { cookie })
 }
 
+// ─── Recommendations ───
+
+export interface NcmRecommendedPlaylist {
+    id: number
+    name: string
+    cover?: string
+    playCount?: number
+}
+
+export async function ncmRecommendedPlaylists(cookie: string): Promise<NcmRecommendedPlaylist[]> {
+    if (!cookie.trim()) throw new Error("请先登录网易云音乐")
+    const res = await post<{
+        code: number
+        recommend?: { id: number; name: string; picUrl?: string; playcount?: number }[]
+    }>("/recommend/resource", { cookie })
+    if (res.code !== 200 || !Array.isArray(res.recommend)) throw new Error("未能获取你的推荐歌单")
+    return res.recommend
+        .filter((item) => item && Number.isSafeInteger(item.id) && item.id > 0 && item.name)
+        .map((item) => ({
+            id: item.id,
+            name: item.name,
+            cover: item.picUrl,
+            playCount: item.playcount,
+        }))
+}
+
 // ─── Search ───
 
 export function ncmSearch(keywords: string, limit = 60, offset = 0) {

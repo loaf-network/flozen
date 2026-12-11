@@ -1,4 +1,5 @@
 import { load } from "@tauri-apps/plugin-store"
+import { reactive, readonly, shallowRef } from "vue"
 import type { UserProfile } from "./api"
 import { applyCustomCss, applyCustomJs } from "./customize"
 
@@ -34,63 +35,112 @@ const DEFAULTS = {
 
 type Config = typeof DEFAULTS
 
-let store: Awaited<ReturnType<typeof load>> | null = null
+/* ─── 配置与账号会话 ─── */
 
-async function getStore() {
-    if (!store) store = await load("flozen-config.json")
-    return store
+const account = shallowRef({ ready: false, cookie: "", profile: null as UserProfile | null })
+
+export const ncmSession = readonly(
+    reactive({
+        get ready() {
+            return account.value.ready
+        },
+        get cookie() {
+            return account.value.cookie
+        },
+        get profile() {
+            return account.value.profile
+        },
+    }),
+)
+
+function publishSession(config: Config) {
+    account.value = { ready: true, cookie: config.ncmCookie, profile: config.ncmProfile }
 }
 
-/* ─── 配置内存缓存 ─── */
+let store: ReturnType<typeof load> | undefined
+let config: Promise<Config> | undefined
+let writes: Promise<void> = Promise.resolve()
 
-// loadConfig 会对 6 个 key 逐个 await s.get()（约 6 次 IPC），而切歌 / 打卡 / 查会员 /
-// 查喜欢都会调用它，所以首次读取后把结果缓存在模块级变量，后续直接返回缓存副本。
-let cache: Config | null = null
-// 正在进行中的读取，用于并发去重：同一时刻的多个调用共享同一次实际读取
-let loading: Promise<Config> | null = null
-// 读取期间发生的写入，读取完成后覆盖上去，避免缓存被过期值污染
-let pendingWrites: Partial<Config> = {}
+function getStore() {
+    return (store ??= load("flozen-config.json", { autoSave: false }).catch((error) => {
+        store = undefined
+        throw error
+    }))
+}
 
-/** 真正访问 Store 的读取逻辑（不走缓存） */
 async function readConfig(): Promise<Config> {
     const s = await getStore()
+    // 一次 IPC 读取快照，后续各页面共享同一次初始化与内存缓存。
+    const entries = new Map(await s.entries<Config[keyof Config]>())
     const result = { ...DEFAULTS }
     for (const key of Object.keys(DEFAULTS) as (keyof Config)[]) {
-        const val = await s.get(key)
+        const val = entries.get(key)
         if (val !== undefined) Object.assign(result, { [key]: val })
     }
+    result.ncmCookie = typeof result.ncmCookie === "string" ? result.ncmCookie.trim() : ""
+    if (!result.ncmCookie || !(Number(result.ncmProfile?.userId) > 0)) result.ncmProfile = null
+    publishSession(result)
     return result
 }
 
-export async function loadConfig(): Promise<Config> {
-    // 返回浅拷贝，防止调用方改坏缓存
-    if (cache) return { ...cache }
-    if (!loading) {
-        loading = readConfig().then(
-            (cfg) => {
-                Object.assign(cfg, pendingWrites)
-                pendingWrites = {}
-                cache = cfg
-                loading = null
-                return cfg
-            },
-            (err) => {
-                pendingWrites = {}
-                loading = null
-                throw err
-            },
-        )
-    }
-    return { ...(await loading) }
+function getConfig() {
+    return (config ??= readConfig().catch((error) => {
+        config = undefined
+        if (!account.value.ready) account.value = { ...account.value, ready: true }
+        throw error
+    }))
 }
 
-export async function saveConfig<K extends keyof Config>(key: K, value: Config[K]) {
-    const s = await getStore()
-    await s.set(key, value)
-    await s.save()
-    // 同步更新缓存，保证后续 loadConfig 不会读到过期值
-    if (cache) cache[key] = value
-    if (loading) Object.assign(pendingWrites, { [key]: value })
+export async function loadConfig(): Promise<Config> {
+    return { ...(await getConfig()) }
+}
+
+function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
+    const next = writes.then(write)
+    writes = next.then(
+        () => undefined,
+        () => undefined,
+    )
+    return next
+}
+
+export function saveConfig<K extends Exclude<keyof Config, "ncmCookie" | "ncmProfile">>(
+    key: K,
+    value: Config[K],
+) {
+    return enqueueWrite(async () => {
+        const current = await getConfig()
+        if (Object.is(current[key], value)) return
+        const s = await getStore()
+        await s.set(key, value)
+        await s.save()
+        current[key] = value
+    })
+}
+
+// 资料与凭据成对发布；后台校验不得覆盖已切换或退出的会话。
+export function saveNcmSession(
+    cookie: string,
+    profile: UserProfile | null,
+    expectedCookie?: string,
+) {
+    const nextCookie = profile ? cookie.trim() : ""
+    const nextProfile = nextCookie ? profile : null
+    return enqueueWrite(async () => {
+        const current = await getConfig()
+        if (expectedCookie !== undefined && current.ncmCookie !== expectedCookie) return false
+        const cookieChanged = current.ncmCookie !== nextCookie
+        const profileChanged = JSON.stringify(current.ncmProfile) !== JSON.stringify(nextProfile)
+        if (!cookieChanged && !profileChanged) return true
+        const s = await getStore()
+        if (cookieChanged) await s.set("ncmCookie", nextCookie)
+        if (profileChanged) await s.set("ncmProfile", nextProfile)
+        await s.save()
+        current.ncmCookie = nextCookie
+        current.ncmProfile = nextProfile
+        publishSession(current)
+        return true
+    })
 }
 
 /* ─── 主题（单一数据源） ─── */

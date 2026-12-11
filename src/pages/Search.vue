@@ -1,9 +1,11 @@
 <script lang="ts">
-// 视图偏好与命中总数不在 searchState 里，用模块级缓存让「返回搜索页」时能接续上次浏览
+// 返回搜索页时接续上次浏览；已提交的关键词不随输入框里的草稿改变。
 const pageCache = {
+    keyword: "",
     total: 0,
     view: "grid" as "grid" | "list",
 }
+let searchSeq = 0
 </script>
 
 <script setup lang="ts">
@@ -11,7 +13,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { CloudOff, LayoutGrid, List, RotateCw, Search, SearchX } from "@lucide/vue"
 import { toast } from "vue-sonner"
-import { ncmSearch, ncmSearchHot, ncmSearchSuggest, type SearchSong } from "@/lib/api"
+import { ncmSearch, ncmSearchSuggest, type SearchSong } from "@/lib/api"
 import { addToQueue, moveQueueItem, play, player } from "@/lib/player"
 import { isSongLiked, toggleLike } from "@/lib/ncmActions"
 import { searchState } from "@/lib/searchState"
@@ -23,6 +25,7 @@ import AppSegmented from "@/components/kit/AppSegmented.vue"
 import AppSkeleton from "@/components/kit/AppSkeleton.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
 import SectionHeader from "@/components/kit/SectionHeader.vue"
+import SearchRankings from "@/components/search/SearchRankings.vue"
 import SongGrid from "@/components/SongGrid.vue"
 import SongRow from "@/components/SongRow.vue"
 
@@ -33,7 +36,6 @@ const route = useRoute()
 const PAGE_SIZE = 35
 const MORE_SIZE = 14
 const SUGGEST_DEBOUNCE = 300
-const HOT_SKELETON_WIDTHS = ["w-14", "w-20", "w-24", "w-16", "w-28", "w-20", "w-24", "w-14"]
 
 const rootEl = ref<HTMLElement>()
 const searchWrap = ref<HTMLElement>()
@@ -48,16 +50,11 @@ const view = ref<string>(pageCache.view)
 const likedIds = ref<Set<number>>(new Set())
 const checkedIds = new Set<number>()
 
-const hotLoading = ref(false)
-const hotError = ref(false)
-
 const suggestOpen = ref(false)
 const suggestIndex = ref(-1)
 
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
-let searchSeq = 0
 let suggestSeq = 0
-let lastCommitted = ""
 let scroller: HTMLElement | null = null
 let observer: IntersectionObserver | null = null
 
@@ -175,25 +172,13 @@ async function fetchSuggest(keyword: string) {
     }
 }
 
-async function loadHot() {
-    if (hotLoading.value) return
-    hotLoading.value = true
-    hotError.value = false
-    try {
-        const res = await ncmSearchHot()
-        searchState.hotTags = res.result?.hots ?? []
-    } catch {
-        hotError.value = true
-    } finally {
-        hotLoading.value = false
-    }
-}
-
 async function doSearch(keyword: string) {
     const q = keyword.trim()
     if (!q) return
     const seq = ++searchSeq
-    lastCommitted = q
+    ++suggestSeq
+    clearTimeout(debounceTimer)
+    pageCache.keyword = q
     searchState.query = q
     searchState.searched = true
     searchState.results = []
@@ -209,6 +194,7 @@ async function doSearch(keyword: string) {
     pageCache.total = 0
     error.value = ""
     moreError.value = false
+    loadingMore.value = false
     loading.value = true
     scroller?.scrollTo({ top: 0 })
     try {
@@ -238,7 +224,7 @@ async function doSearch(keyword: string) {
 async function loadMore() {
     if (loading.value || loadingMore.value) return
     if (!searchState.searched || !searchState.hasMore) return
-    const q = searchState.query.trim()
+    const q = pageCache.keyword
     if (!q) return
     const seq = searchSeq
     loadingMore.value = true
@@ -279,8 +265,13 @@ function submit() {
     void doSearch(q)
 }
 
-function searchKeyword(keyword: string) {
+function searchRankedKeyword(keyword: string) {
     void doSearch(keyword)
+    void nextTick(focusInput)
+}
+
+function playRankedSong(song: SearchSong) {
+    void play(song).catch(() => {})
 }
 
 function pickSuggestion(index: number) {
@@ -291,12 +282,11 @@ function pickSuggestion(index: number) {
 }
 
 function retry() {
-    const q = searchState.query.trim()
-    if (q) void doSearch(q)
-    else void loadHot()
+    void doSearch(pageCache.keyword)
 }
 
 function onKeydown(e: KeyboardEvent) {
+    if (e.isComposing || !(e.target instanceof HTMLInputElement)) return
     if (e.key === "Escape") {
         suggestOpen.value = false
         suggestIndex.value = -1
@@ -361,21 +351,36 @@ watch(
     () => searchState.query,
     (value) => {
         clearTimeout(debounceTimer)
+        ++suggestSeq
         const q = value.trim()
         if (!q) {
             searchState.suggests = []
             suggestOpen.value = false
             suggestIndex.value = -1
-            // 清空输入且没有任何结果时，退回热搜首页
-            if (searchState.results.length === 0) {
+            // 清空查询回到榜单，已取消的请求不得重新填入结果。
+            if (searchState.searched) {
+                ++searchSeq
+                pageCache.keyword = ""
+                pageCache.total = 0
+                totalCount.value = 0
                 searchState.searched = false
+                searchState.results = []
+                searchState.offset = 0
                 searchState.hasMore = false
+                searchState.scrollTop = 0
+                loading.value = false
+                loadingMore.value = false
                 error.value = ""
                 moreError.value = false
+                scroller?.scrollTo({ top: 0 })
+            }
+            const focused = document.activeElement
+            if (focused instanceof HTMLButtonElement && searchWrap.value?.contains(focused)) {
+                void nextTick(focusInput)
             }
             return
         }
-        if (q === lastCommitted) {
+        if (q === pageCache.keyword) {
             suggestOpen.value = false
             return
         }
@@ -394,12 +399,19 @@ watch(sentinel, (el, old) => {
     if (el) observer?.observe(el)
 })
 
-// 同一页面内通过路由再次带 ?q= 进入时也要重新搜索
+function routeKeyword(raw: unknown): string {
+    const q = typeof raw === "string" ? raw.trim() : ""
+    return q !== pageCache.keyword || q !== searchState.query.trim() || !searchState.searched
+        ? q
+        : ""
+}
+
+// 同一页面内通过路由再次带 ?q= 进入时也要响应路由关键词。
 watch(
     () => route.query.q,
     (raw) => {
-        const q = (typeof raw === "string" ? raw : "").trim()
-        if (q && q !== lastCommitted) void doSearch(q)
+        const q = routeKeyword(raw)
+        if (q) void doSearch(q)
     },
 )
 
@@ -417,12 +429,8 @@ onMounted(() => {
     )
     if (sentinel.value) observer.observe(sentinel.value)
 
-    if (searchState.hotTags.length === 0) void loadHot()
-
-    const raw = route.query.q
-    const q = (typeof raw === "string" ? raw : "").trim()
-    const shouldSearch = Boolean(q) && (q !== searchState.query || !searchState.searched)
-    if (shouldSearch) {
+    const q = routeKeyword(route.query.q)
+    if (q) {
         void doSearch(q)
     } else if (!searchState.searched) {
         void nextTick(focusInput)
@@ -440,6 +448,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     clearTimeout(debounceTimer)
+    ++suggestSeq
     window.removeEventListener("keydown", onGlobalKey)
     document.removeEventListener("mousedown", onDocumentPointer)
     scroller?.removeEventListener("scroll", onScrollTrack)
@@ -451,8 +460,7 @@ onBeforeUnmount(() => {
 
 <template>
     <div ref="rootEl" data-page="search" class="page">
-        <!-- 搜索栏：内容区唯一使用玻璃的位置，吸顶后随滚动常驻 -->
-        <div class="search-toolbar glass hairline-b" data-part="search-toolbar">
+        <div class="search-toolbar hairline-b" data-part="search-toolbar">
             <div class="search-inner">
                 <div ref="searchWrap" class="search-box">
                     <AppInput
@@ -477,7 +485,7 @@ onBeforeUnmount(() => {
                     <Transition name="pop">
                         <div
                             v-if="showSuggest && suggestItems.length > 0"
-                            class="suggest-panel glass"
+                            class="suggest-panel"
                             role="group"
                             aria-label="搜索建议"
                         >
@@ -529,43 +537,10 @@ onBeforeUnmount(() => {
             </div>
         </div>
 
-        <!-- 未搜索：热搜 + 用法提示 -->
-        <section v-if="showWelcome" class="section mt-6" data-section="discover">
-            <SectionHeader title="热门搜索" />
-            <div v-if="hotLoading" class="flex flex-wrap gap-2" aria-hidden="true">
-                <AppSkeleton
-                    v-for="(width, i) in HOT_SKELETON_WIDTHS"
-                    :key="i"
-                    rounded="full"
-                    class="h-7"
-                    :class="width"
-                />
-            </div>
-            <div
-                v-else-if="hotError"
-                class="flex items-center gap-3 text-[12px] text-muted-foreground"
-                role="alert"
-            >
-                <span>热搜加载失败</span>
-                <AppButton variant="plain" size="sm" @click="loadHot">重试</AppButton>
-            </div>
-            <div v-else-if="searchState.hotTags.length === 0" class="text-[12px] text-subtle">
-                暂无热搜内容
-            </div>
-            <div v-else class="flex flex-wrap gap-2">
-                <button
-                    v-for="(tag, i) in searchState.hotTags"
-                    :key="tag.first"
-                    type="button"
-                    class="hot-chip press"
-                    :aria-label="`搜索 ${tag.first}`"
-                    @click="searchKeyword(tag.first)"
-                >
-                    <span class="hot-rank" :class="{ 'is-top': i < 3 }">{{ i + 1 }}</span>
-                    <span class="truncate">{{ tag.first }}</span>
-                </button>
-            </div>
-            <p class="mt-6 text-[12px] leading-5 text-subtle">
+        <section v-if="showWelcome" class="section mt-6 max-w-2xl" data-section="discover">
+            <SectionHeader title="排行榜" />
+            <SearchRankings @search="searchRankedKeyword" @play="playRankedSong" />
+            <p class="t-callout mt-4 text-muted-foreground">
                 回车搜索，↑ ↓ 选择建议，Esc 收起建议；页面内按 / 可随时回到搜索框。
             </p>
         </section>
@@ -682,13 +657,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 搜索栏贴住滚动容器顶部，负边距抵消 .page 内边距，让玻璃延伸到内容区边缘 */
+/* 搜索栏贴住滚动容器顶部，负边距抵消 .page 内边距。 */
 .search-toolbar {
     position: sticky;
     top: 0;
     z-index: 30;
     margin: -20px -24px 0;
     padding: 8px 24px;
+    background: var(--bg);
 }
 
 .search-inner {
@@ -704,14 +680,15 @@ onBeforeUnmount(() => {
 
 .suggest-panel {
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 8px);
     left: 0;
     right: 0;
     z-index: 40;
     padding: 4px;
+    border: 1px solid var(--sep);
     border-radius: var(--radius-xl);
+    background: var(--surface);
     box-shadow: var(--shadow-2);
-    overflow: hidden;
 }
 
 .suggest-row {
@@ -723,7 +700,7 @@ onBeforeUnmount(() => {
     padding: 0 8px;
     border-radius: var(--radius-sm);
     text-align: left;
-    transition: background-color 160ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition: background-color var(--dur-2) var(--ease-out);
 }
 
 .suggest-row:hover,
@@ -747,40 +724,9 @@ onBeforeUnmount(() => {
     line-height: 1;
 }
 
-.hot-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    max-width: 100%;
-    height: 28px;
-    padding: 0 12px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    color: var(--fg);
-    font-size: 12px;
-    transition: background-color 160ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.hot-chip:hover {
-    background: var(--surface-hover);
-}
-
-.hot-rank {
-    width: 12px;
-    text-align: right;
-    color: var(--fg-3);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-}
-
-.hot-rank.is-top {
-    color: var(--accent);
-    font-weight: 600;
-}
-
 .pop-enter-active,
 .pop-leave-active {
-    transition: opacity 160ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition: opacity var(--dur-2) var(--ease-out);
 }
 
 .pop-enter-from,

@@ -1,4 +1,5 @@
-import { loadConfig } from "./store"
+import { watch } from "vue"
+import { loadConfig, ncmSession } from "./store"
 import {
     ncmLikeSong,
     ncmLikelist,
@@ -10,122 +11,140 @@ import {
     type SearchSong,
 } from "./api"
 
-// ── 会员等级 ──
-// none：非会员（音质最高 极高 320K）
-// vip：黑胶 VIP（音质最高 无损）
-// svip：黑胶 SVIP（音质最高 超清母带）
-
 export type VipLevel = "none" | "vip" | "svip"
+const CACHE_TTL_MS = 5 * 60_000
 
-let vipLevelCache: VipLevel = "none"
-let vipFetchedAt = 0
-let vipLoading: Promise<VipLevel> | null = null
-const VIP_TTL = 5 * 60 * 1000 // 会员状态 5 分钟缓存
-
-export async function getVipLevel(force = false): Promise<VipLevel> {
-    if (!force && vipFetchedAt && Date.now() - vipFetchedAt < VIP_TTL) return vipLevelCache
-    if (vipLoading) return vipLoading
-    vipLoading = (async () => {
-        const config = await loadConfig()
-        if (!config.ncmCookie) {
-            vipLevelCache = "none"
-            return vipLevelCache
-        }
-        // 先以登录时缓存的 profile.vipType 兜底，再尝试 /vip/info 细分 VIP/SVIP
-        let level: VipLevel = (config.ncmProfile?.vipType ?? 0) > 0 ? "vip" : "none"
-        try {
-            const res = await ncmVipInfo(config.ncmCookie)
-            const d = res.data
-            const redLevel = d?.redVipLevel ?? 0
-            // 黑胶 SVIP 的可靠特征是 musicPackage（SVIP 音乐包）存在；
-            // redVipLevel 为红钻等级，>=7 亦视为 SVIP（兜底）
-            const hasSvipPackage = !!d?.musicPackage?.vipCode || !!d?.musicPackage?.id
-            if (hasSvipPackage || redLevel >= 7) level = "svip"
-            else if (redLevel > 0) level = "vip"
-        } catch {
-            // 失败不缓存时间戳，下次仍会重试；保持 profile.vipType 的兜底结果
-            return level
-        }
-        vipLevelCache = level
-        vipFetchedAt = Date.now()
-        return level
-    })()
-    try {
-        return await vipLoading
-    } finally {
-        vipLoading = null
-    }
+interface CacheEntry<T> {
+    value?: T
+    expires?: number
+    pending?: Promise<T>
 }
 
-// ── 喜欢 ──
+interface AccountCache {
+    cookie: string
+    uid: number
+    vip: CacheEntry<VipLevel>
+    likes: CacheEntry<Set<number>>
+    playlists: CacheEntry<PlaylistSimple[]>
+}
 
-let likedIds: Set<number> | null = null
-let likedLoading: Promise<void> | null = null
+let cache: AccountCache | undefined
+watch([() => ncmSession.cookie, () => ncmSession.profile?.userId], () => (cache = undefined), {
+    flush: "sync",
+})
 
-async function ensureLiked(): Promise<void> {
-    if (likedIds) return
-    if (likedLoading) return likedLoading
-    likedLoading = (async () => {
-        const config = await loadConfig()
-        if (!config.ncmCookie || !config.ncmProfile) {
-            likedIds = new Set()
-            return
-        }
-        try {
-            const res = await ncmLikelist(config.ncmProfile.userId, config.ncmCookie)
-            likedIds = new Set(res.ids ?? [])
-        } catch {
-            likedIds = null // 失败不缓存，下次调用重新加载
-        }
-    })()
-    return likedLoading
+async function getAccount() {
+    await loadConfig()
+    const { cookie, profile } = ncmSession
+    if (!cookie || !profile?.userId) return null
+    if (cache?.cookie !== cookie || cache.uid !== profile.userId) {
+        cache = { cookie, uid: profile.userId, vip: {}, likes: {}, playlists: {} }
+    }
+    return { account: cache, profile }
+}
+
+async function requireAccount() {
+    const session = await getAccount()
+    if (!session) throw new Error("not-logged-in")
+    return session.account
+}
+
+function readCached<T>(entry: CacheEntry<T>, load: () => Promise<T>, force = false): Promise<T> {
+    if (entry.pending) return entry.pending
+    if (!force && entry.value !== undefined && (entry.expires ?? 0) > Date.now()) {
+        return Promise.resolve(entry.value)
+    }
+    const pending = load().then((value) => {
+        entry.value = value
+        entry.expires = Date.now() + CACHE_TTL_MS
+        return value
+    })
+    entry.pending = pending
+    const clear = () => (entry.pending = undefined)
+    void pending.then(clear, clear)
+    return pending
+}
+
+export async function getVipLevel(force = false): Promise<VipLevel> {
+    const session = await getAccount()
+    if (!session) return "none"
+    const { account, profile } = session
+    const fallback = profile.vipType > 0 ? "vip" : "none"
+    return readCached(
+        account.vip,
+        async () => {
+            const res = await ncmVipInfo(account.cookie)
+            if (res.code !== 200) throw new Error("vip-info-failed")
+            const d = res.data
+            const redLevel = d?.redVipLevel ?? 0
+            if (d?.musicPackage?.vipCode || d?.musicPackage?.id || redLevel >= 7) return "svip"
+            return redLevel > 0 ? "vip" : fallback
+        },
+        force,
+    ).catch(() => fallback)
+}
+
+function getLikes(account: AccountCache) {
+    return readCached(account.likes, async () => {
+        const res = await ncmLikelist(account.uid, account.cookie)
+        if (res.code !== 200) throw new Error("like-list-failed")
+        return new Set(res.ids ?? [])
+    })
 }
 
 export async function isSongLiked(id: number): Promise<boolean> {
-    await ensureLiked()
-    return likedIds?.has(id) ?? false
-}
-
-export async function toggleLike(song: SearchSong): Promise<boolean> {
-    const config = await loadConfig()
-    if (!config.ncmCookie) throw new Error("not-logged-in")
-    const current = await isSongLiked(song.id)
-    const next = !current
-    const res = await ncmLikeSong(song.id, next, config.ncmCookie)
-    if (res.code !== 200) throw new Error("like-failed")
-    likedIds ??= new Set()
-    if (next) likedIds.add(song.id)
-    else likedIds.delete(song.id)
-    return next
-}
-
-// ── 歌单 ──
-
-export async function getMyPlaylists(): Promise<PlaylistSimple[]> {
-    const config = await loadConfig()
-    if (!config.ncmCookie || !config.ncmProfile) throw new Error("not-logged-in")
-    const res = await ncmUserPlaylist(config.ncmProfile.userId, config.ncmCookie)
-    return res.playlist ?? []
-}
-
-export async function addSongToPlaylist(pid: number, songId: number): Promise<void> {
-    const config = await loadConfig()
-    if (!config.ncmCookie) throw new Error("not-logged-in")
-    const res = await ncmPlaylistTracksOp("add", pid, [songId], config.ncmCookie)
-    if (res.code !== 200) {
-        // 透出服务端具体原因（如「歌曲已存在」等），避免笼统的「添加失败」
-        const msg = res.message ?? res.msg
-        throw new Error(msg && msg !== "系统错误" ? msg : "add-failed")
+    try {
+        const session = await getAccount()
+        return session ? (await getLikes(session.account)).has(id) : false
+    } catch {
+        return false
     }
 }
 
+export async function toggleLike(song: SearchSong): Promise<boolean> {
+    const account = await requireAccount()
+    const ids = await getLikes(account)
+    const next = !ids.has(song.id)
+    const res = await ncmLikeSong(song.id, next, account.cookie)
+    if (res.code !== 200) throw new Error("like-failed")
+    if (next) ids.add(song.id)
+    else ids.delete(song.id)
+    return next
+}
+
+export async function getMyPlaylists(force = false): Promise<PlaylistSimple[]> {
+    const account = await requireAccount()
+    return readCached(
+        account.playlists,
+        async () => {
+            const res = await ncmUserPlaylist(account.uid, account.cookie)
+            if (res.code !== 200) throw new Error("playlist-load-failed")
+            return res.playlist ?? []
+        },
+        force,
+    )
+}
+
+async function addTrack(account: AccountCache, pid: number, songId: number) {
+    const res = await ncmPlaylistTracksOp("add", pid, [songId], account.cookie)
+    if (res.code !== 200) {
+        const msg = res.message ?? res.msg
+        throw new Error(msg && msg !== "系统错误" ? msg : "add-failed")
+    }
+    account.playlists = {}
+}
+
+export async function addSongToPlaylist(pid: number, songId: number): Promise<void> {
+    return addTrack(await requireAccount(), pid, songId)
+}
+
 export async function createPlaylistAndAdd(name: string, songId: number): Promise<void> {
-    const config = await loadConfig()
-    if (!config.ncmCookie) throw new Error("not-logged-in")
-    const res = await ncmCreatePlaylist(name, undefined, config.ncmCookie)
+    const account = await requireAccount()
+    const res = await ncmCreatePlaylist(name, undefined, account.cookie)
     if (res.code !== 200 || !res.id) {
         const msg = (res as { message?: string }).message
         throw new Error(msg && msg !== "系统错误" ? msg : "create-failed")
     }
-    await addSongToPlaylist(res.id, songId)
+    account.playlists = {}
+    await addTrack(account, res.id, songId)
 }

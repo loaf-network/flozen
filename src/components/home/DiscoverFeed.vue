@@ -1,415 +1,148 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue"
-import { useRouter } from "vue-router"
-import { Disc3, RefreshCw } from "@lucide/vue"
-import { toast } from "vue-sonner"
-import SectionHeader from "@/components/kit/SectionHeader.vue"
+import { computed } from "vue"
+import { RouterLink } from "vue-router"
+import { RefreshCw } from "@lucide/vue"
 import AppButton from "@/components/kit/AppButton.vue"
-import AppEmpty from "@/components/kit/AppEmpty.vue"
-import AppSkeleton from "@/components/kit/AppSkeleton.vue"
-import SongRow from "@/components/SongRow.vue"
+import SectionHeader from "@/components/kit/SectionHeader.vue"
 import PlaylistCard from "@/components/discover/PlaylistCard.vue"
-import SectionError from "@/components/discover/SectionError.vue"
-import { ncmLikelist, ncmPlaylistDetail, ncmToplist, type SearchSong } from "@/lib/api"
-import { post } from "@/lib/api/request"
-import { addToQueue, play, player } from "@/lib/player"
-import { getCachedDetail, setCachedDetail } from "@/lib/playlistCache"
-import { toggleLike } from "@/lib/ncmActions"
-import { loadConfig } from "@/lib/store"
-import type { FeaturedPlaylist } from "@/components/home/types"
+import type { NcmRecommendedPlaylist } from "@/lib/api/ncm"
+import type { RecommendationAudience, RecommendationState } from "./types"
 
-interface PersonalizedRes {
-    code: number
-    result?: { id: number; name: string; picUrl?: string; playCount?: number }[]
-}
-
-interface PlaylistCardData {
-    id: number
-    name: string
-    cover?: string
-    playCount?: number
-}
-
-// 网易云「新歌榜」歌单，用作新歌速递的数据源
-const NEW_SONG_PLAYLIST_ID = 3779629
-const RECOMMEND_LIMIT = 10
-const NEW_SONG_LIMIT = 8
-const CHART_LIMIT = 12
-
-const emit = defineEmits<{
-    featured: [item: FeaturedPlaylist | null]
+const props = defineProps<{
+    audience: RecommendationAudience
+    status: RecommendationState["status"]
+    playlists: readonly NcmRecommendedPlaylist[]
+    busy: boolean
 }>()
 
-const router = useRouter()
-
-const recommended = ref<PlaylistCardData[]>([])
-const recLoading = ref(true)
-const recError = ref(false)
-const recFallback = ref(false)
-
-const newSongs = ref<SearchSong[]>([])
-const songsLoading = ref(true)
-const songsError = ref(false)
-
-const charts = ref<PlaylistCardData[]>([])
-const chartLoading = ref(true)
-const chartError = ref(false)
-
-const likedIds = ref<number[]>([])
-const refreshing = ref(false)
-
-// 推荐与排行榜共用 /toplist 请求，避免同一次刷新重复拉取
-let chartPromise: Promise<PlaylistCardData[]> | null = null
-
-function syncFeatured() {
-    emit("featured", recommended.value[0] ?? null)
-}
-
-function fetchCharts(): Promise<PlaylistCardData[]> {
-    if (!chartPromise) {
-        chartPromise = ncmToplist()
-            .then((res) =>
-                (res.list ?? []).map((item) => ({
-                    id: item.id,
-                    name: item.name,
-                    cover: item.coverImgUrl,
-                    playCount: item.playCount,
-                })),
-            )
-            .catch((err: unknown) => {
-                chartPromise = null
-                throw err
-            })
+const emit = defineEmits<{ refresh: [] }>()
+const statusText = computed(() => {
+    if (props.status === "loading") {
+        return props.audience === "pending" ? "正在读取账号状态…" : "正在加载推荐歌单…"
     }
-    return chartPromise
-}
-
-async function loadRecommended(): Promise<boolean> {
-    recLoading.value = recommended.value.length === 0
-    recError.value = false
-    try {
-        const res = await post<PersonalizedRes>("/personalized", {
-            limit: String(RECOMMEND_LIMIT),
-        })
-        const list = (res.result ?? []).map((item) => ({
-            id: item.id,
-            name: item.name,
-            cover: item.picUrl,
-            playCount: item.playCount,
-        }))
-        if (list.length === 0) throw new Error("empty-personalized")
-        recommended.value = list
-        recFallback.value = false
-        syncFeatured()
-        return true
-    } catch {
-        // 个性化推荐不可用时退回榜单数据，首屏不留空白
-        try {
-            const fallback = (await fetchCharts()).slice(0, RECOMMEND_LIMIT)
-            if (fallback.length === 0) throw new Error("empty-fallback")
-            recommended.value = fallback
-            recFallback.value = true
-            syncFeatured()
-            return true
-        } catch {
-            recFallback.value = false
-            if (recommended.value.length === 0) recError.value = true
-            return false
-        }
-    } finally {
-        recLoading.value = false
+    if (props.status === "empty") {
+        return props.audience === "account"
+            ? "网易云音乐暂未返回你的推荐歌单，可稍后刷新。"
+            : "暂无公开推荐歌单，可稍后刷新。"
     }
-}
-
-async function loadNewSongs(force = false): Promise<boolean> {
-    songsLoading.value = newSongs.value.length === 0
-    songsError.value = false
-    try {
-        if (!force) {
-            const cached = getCachedDetail(NEW_SONG_PLAYLIST_ID)
-            if (cached && cached.songs.length > 0) {
-                newSongs.value = cached.songs.slice(0, NEW_SONG_LIMIT)
-                return true
-            }
-        }
-        const config = await loadConfig()
-        const res = await ncmPlaylistDetail(NEW_SONG_PLAYLIST_ID, config.ncmCookie || undefined)
-        const tracks = res.playlist?.tracks ?? []
-        if (tracks.length === 0) throw new Error("empty-new-songs")
-        newSongs.value = tracks.slice(0, NEW_SONG_LIMIT)
-        // 缓存未截断的曲目并标记 complete=false，避免首页的部分列表污染歌单详情页
-        if (res.playlist) setCachedDetail(NEW_SONG_PLAYLIST_ID, res.playlist, tracks, false)
-        return true
-    } catch {
-        if (newSongs.value.length === 0) songsError.value = true
-        return false
-    } finally {
-        songsLoading.value = false
+    if (props.status === "error") {
+        return props.audience === "account"
+            ? "暂时无法获取你的推荐，请检查网络后重试。"
+            : "公开推荐加载失败，请检查网络后重试。"
     }
-}
-
-async function loadCharts(force = false): Promise<boolean> {
-    chartLoading.value = charts.value.length === 0
-    chartError.value = false
-    if (force) chartPromise = null
-    try {
-        const list = await fetchCharts()
-        if (list.length === 0) throw new Error("empty-charts")
-        charts.value = list.slice(0, CHART_LIMIT)
-        return true
-    } catch {
-        if (charts.value.length === 0) chartError.value = true
-        return false
-    } finally {
-        chartLoading.value = false
-    }
-}
-
-async function loadLiked() {
-    try {
-        const config = await loadConfig()
-        if (!config.ncmCookie || !config.ncmProfile) return
-        const res = await ncmLikelist(config.ncmProfile.userId, config.ncmCookie)
-        likedIds.value = res.ids ?? []
-    } catch {
-        // 喜欢状态是次要信息，失败时保持为空，不打断页面
-    }
-}
-
-async function refreshAll() {
-    if (refreshing.value) return
-    refreshing.value = true
-    try {
-        const [rec, songs, chart] = await Promise.all([
-            loadRecommended(),
-            loadNewSongs(true),
-            loadCharts(true),
-        ])
-        void loadLiked()
-        if (rec && songs && chart) toast.success("已刷新")
-        else if (rec || songs || chart) toast.error("部分内容刷新失败，请稍后重试。")
-        else toast.error("刷新失败，请检查网络后重试。")
-    } finally {
-        refreshing.value = false
-    }
-}
-
-function onPlay(song: SearchSong) {
-    void play(song)
-}
-
-function playNext(song: SearchSong) {
-    const at = player.queueIndex >= 0 ? player.queueIndex + 1 : player.queue.length
-    player.queue.splice(Math.min(at, player.queue.length), 0, song)
-    toast.success("已设为下一首播放")
-}
-
-async function onLike(song: SearchSong) {
-    try {
-        const liked = await toggleLike(song)
-        likedIds.value = liked
-            ? Array.from(new Set([...likedIds.value, song.id]))
-            : likedIds.value.filter((id) => id !== song.id)
-        toast.success(liked ? "已添加到我喜欢的音乐" : "已取消喜欢")
-    } catch (err) {
-        const notLoggedIn = err instanceof Error && err.message === "not-logged-in"
-        toast.error(notLoggedIn ? "请先登录网易云账号。" : "操作失败，请稍后重试。")
-    }
-}
-
-function onMenu(key: string, song: SearchSong) {
-    if (key === "next") playNext(song)
-    else if (key === "queue") {
-        addToQueue(song)
-        toast.success("已加入播放队列")
-    } else if (key === "like") {
-        void onLike(song)
-    }
-}
-
-function openNewSongPlaylist() {
-    void router.push(`/app/playlists/${NEW_SONG_PLAYLIST_ID}`)
-}
-
-onMounted(() => {
-    void loadRecommended()
-    void loadNewSongs()
-    void loadCharts()
-    void loadLiked()
+    return props.playlists.length ? "" : "本次只推荐了一张歌单，已在上方展示。"
 })
 </script>
 
 <template>
-    <div class="discover-feed">
-        <!-- 推荐歌单 -->
-        <section
-            class="section"
-            data-section="recommended"
-            aria-label="推荐歌单"
-            :aria-busy="recLoading"
-        >
-            <SectionHeader title="推荐歌单">
-                <template #trailing>
-                    <AppButton
-                        variant="plain"
-                        size="sm"
-                        :loading="refreshing"
-                        aria-label="刷新推荐内容"
-                        @click="refreshAll"
-                    >
-                        <template #icon>
-                            <RefreshCw :size="13" aria-hidden="true" />
-                        </template>
-                        刷新
-                    </AppButton>
-                </template>
-            </SectionHeader>
+    <section class="section" data-section="recommended" aria-label="推荐歌单">
+        <SectionHeader :title="audience === 'account' ? '为你推荐' : '推荐歌单'">
+            <template #trailing>
+                <AppButton
+                    v-if="audience !== 'pending'"
+                    size="sm"
+                    variant="plain"
+                    :aria-disabled="busy"
+                    @click="emit('refresh')"
+                >
+                    <template #icon>
+                        <RefreshCw :size="14" aria-hidden="true" />
+                    </template>
+                    {{ busy ? "加载中…" : status === "error" ? "重试" : "刷新" }}
+                </AppButton>
+            </template>
+        </SectionHeader>
 
-            <div
-                v-if="recLoading"
-                class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
-                role="status"
-            >
-                <span class="sr-only">正在加载推荐歌单</span>
-                <div v-for="i in 10" :key="i">
-                    <AppSkeleton rounded="lg" class="aspect-square w-full" />
-                    <AppSkeleton class="mt-2 h-3.5 w-11/12" />
-                    <AppSkeleton class="mt-1 h-3.5 w-2/3" />
-                    <AppSkeleton class="mt-2 h-3 w-1/3" />
-                </div>
-            </div>
+        <p v-if="audience === 'guest'" class="t-body recommendation-note">
+            <RouterLink to="/app/settings/ncm">登录网易云音乐</RouterLink>，查看你的每日推荐。
+        </p>
 
-            <SectionError
-                v-else-if="recError"
-                title="推荐歌单加载失败"
-                description="没能拿到为你挑选的歌单，检查网络后再试一次。"
-                @retry="loadRecommended"
-            />
+        <div role="status" :class="statusText ? 't-body recommendation-status' : 'sr-only'">
+            {{ statusText || (busy ? "正在刷新推荐歌单…" : "已加载推荐歌单。") }}
+            <template v-if="status === 'error' && audience === 'account'">
+                登录过期时，请到<RouterLink to="/app/settings/ncm">账号设置</RouterLink>重新登录。
+            </template>
+        </div>
 
-            <AppEmpty
-                v-else-if="recommended.length === 0"
-                title="暂无推荐歌单"
-                description="稍后刷新，或先去搜索喜欢的音乐。"
-            >
-                <template #icon>
-                    <Disc3 :size="20" :stroke-width="1.5" aria-hidden="true" />
-                </template>
-            </AppEmpty>
-
-            <ul
-                v-else
-                role="list"
-                class="stagger grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
-            >
-                <li v-for="item in recommended" :key="item.id" class="min-w-0">
-                    <PlaylistCard
-                        :id="item.id"
-                        :name="item.name"
-                        :cover="item.cover"
-                        :play-count="item.playCount"
-                    />
-                </li>
-            </ul>
-        </section>
-
-        <!-- 新歌速递 -->
-        <section
-            class="section"
-            data-section="new-songs"
-            aria-label="新歌速递"
-            :aria-busy="songsLoading"
-        >
-            <SectionHeader title="新歌速递" action="查看歌单" @action="openNewSongPlaylist" />
-
-            <div v-if="songsLoading" role="status">
-                <span class="sr-only">正在加载新歌</span>
-                <div v-for="i in 6" :key="i" class="flex h-12 items-center gap-3 px-2">
-                    <AppSkeleton rounded="sm" class="h-8 w-8 shrink-0" />
-                    <div class="min-w-0 flex-1">
-                        <AppSkeleton class="h-3.5 w-2/5" />
-                        <AppSkeleton class="mt-1 h-3 w-1/4" />
-                    </div>
-                    <AppSkeleton class="h-3 w-8 shrink-0" />
-                </div>
-            </div>
-
-            <SectionError
-                v-else-if="songsError"
-                title="新歌加载失败"
-                description="新歌榜暂时没有响应，稍后重试即可。"
-                @retry="loadNewSongs(true)"
-            />
-
-            <AppEmpty
-                v-else-if="newSongs.length === 0"
-                title="暂无新歌"
-                description="新歌榜还在更新，稍后再来看看。"
-            >
-                <template #icon>
-                    <Disc3 :size="20" :stroke-width="1.5" aria-hidden="true" />
-                </template>
-            </AppEmpty>
-
-            <ul v-else role="list" class="stagger">
-                <li v-for="(song, index) in newSongs" :key="song.id">
-                    <SongRow
-                        :song="song"
-                        :index="index"
-                        :liked="likedIds.includes(song.id)"
-                        @play="onPlay"
-                        @like="onLike"
-                        @menu="onMenu"
-                    />
-                </li>
-            </ul>
-        </section>
-
-        <!-- 排行榜（推荐歌单已退回榜单时不再重复展示） -->
-        <section
-            v-if="!recFallback"
-            class="section"
-            data-section="charts"
-            aria-label="排行榜"
-            :aria-busy="chartLoading"
-        >
-            <SectionHeader title="排行榜" />
-
-            <div v-if="chartLoading" class="flex gap-4 overflow-hidden" role="status">
-                <span class="sr-only">正在加载排行榜</span>
-                <div v-for="i in 6" :key="i" class="w-[140px] shrink-0">
-                    <AppSkeleton rounded="lg" class="aspect-square w-full" />
-                    <AppSkeleton class="mt-2 h-3.5 w-11/12" />
-                    <AppSkeleton class="mt-2 h-3 w-1/3" />
-                </div>
-            </div>
-
-            <SectionError
-                v-else-if="chartError"
-                title="排行榜加载失败"
-                description="榜单暂时不可用，检查网络后再试一次。"
-                @retry="loadCharts(true)"
-            />
-
-            <AppEmpty v-else-if="charts.length === 0" title="暂无榜单" description="稍后刷新试试。">
-                <template #icon>
-                    <Disc3 :size="20" :stroke-width="1.5" aria-hidden="true" />
-                </template>
-            </AppEmpty>
-
-            <ul
-                v-else
-                role="list"
-                class="stagger no-scrollbar -mx-1 flex snap-x gap-4 overflow-x-auto overscroll-x-contain px-1 py-1"
-            >
-                <li v-for="item in charts" :key="item.id" class="w-[140px] shrink-0 snap-start">
-                    <PlaylistCard
-                        :id="item.id"
-                        :name="item.name"
-                        :cover="item.cover"
-                        :play-count="item.playCount"
-                    />
-                </li>
-            </ul>
-        </section>
-    </div>
+        <div v-if="status === 'loading'" class="playlist-grid loading-grid" aria-hidden="true">
+            <div v-for="index in 6" :key="index" class="playlist-placeholder" />
+        </div>
+        <ul v-else-if="playlists.length" role="list" class="playlist-grid">
+            <li v-for="item in playlists" :key="item.id" class="min-w-0">
+                <PlaylistCard v-bind="item" />
+            </li>
+        </ul>
+    </section>
 </template>
+
+<style scoped>
+.recommendation-note {
+    margin-bottom: 12px;
+    color: var(--fg-2);
+}
+
+.recommendation-note a,
+.recommendation-status a {
+    display: inline-block;
+    min-height: 28px;
+    align-content: center;
+    border-radius: var(--radius-sm);
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+}
+
+.recommendation-status {
+    padding: 12px 16px;
+    border: 1px solid var(--sep);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--fg-2);
+}
+
+.playlist-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.loading-grid {
+    margin-top: 12px;
+}
+
+.playlist-placeholder {
+    aspect-ratio: 1;
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+}
+
+@container home (max-width: 56rem) {
+    .playlist-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .playlist-placeholder:nth-child(n + 5) {
+        display: none;
+    }
+}
+
+@container home (max-width: 38rem) {
+    .playlist-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .playlist-placeholder:nth-child(n + 4) {
+        display: none;
+    }
+}
+
+@container home (max-width: 28rem) {
+    .playlist-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .playlist-placeholder:nth-child(n + 3) {
+        display: none;
+    }
+}
+</style>

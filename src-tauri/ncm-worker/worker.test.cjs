@@ -100,6 +100,22 @@ test("rejects out-of-scope requests, but missing dependencies are unavailable", 
     await worker.end()
 })
 
+test("personal recommendations only use the explicitly supplied account", { timeout: 8000 }, async (t) => {
+    const worker = start(t, {
+        "module/recommend_resource.js": `
+            module.exports = ({ cookie }) => ({ status: 200, body: { account: cookie.fixture } })
+        `,
+    })
+    worker.write(line(1, "/recommend/resource") + line(2, "/recommend/resource", { cookie: " " }))
+    assert.deepEqual(await worker.next(), { id: 1, kind: "error" })
+    assert.deepEqual(await worker.next(), { id: 2, kind: "error" })
+    worker.write(line(3, "/recommend/resource", { cookie: "fixture=first" }))
+    assert.deepEqual(await worker.next(), response(3, 200, { account: "first" }))
+    worker.write(line(4, "/recommend/resource", { cookie: "fixture=second" }))
+    assert.deepEqual(await worker.next(), response(4, 200, { account: "second" }))
+    await worker.end()
+})
+
 test("handles independent IDs while lazily coalescing song bootstrap", { timeout: 8000 }, async (t) => {
     const worker = start(t, {
         "util/xeapiKey.js": `

@@ -7,7 +7,6 @@ export interface SearchState {
     query: string
     results: SearchSong[]
     suggests: SearchSong[]
-    hotTags: { first: string; second: number }[]
     searched: boolean
     offset: number
     hasMore: boolean
@@ -18,7 +17,6 @@ export const searchState = reactive<SearchState>({
     query: "",
     results: [],
     suggests: [],
-    hotTags: [],
     searched: false,
     offset: 0,
     hasMore: true,

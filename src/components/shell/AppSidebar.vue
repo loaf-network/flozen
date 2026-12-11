@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import {
     Home,
@@ -10,8 +10,9 @@ import {
     PanelLeftClose,
     PanelLeftOpen,
 } from "@lucide/vue"
-import { loadConfig } from "@/lib/store"
-import { ncmUserPlaylist, type PlaylistSimple, type UserProfile } from "@/lib/api"
+import { loadConfig, ncmSession } from "@/lib/store"
+import { getMyPlaylists } from "@/lib/ncmActions"
+import type { PlaylistSimple } from "@/lib/api"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
@@ -22,10 +23,11 @@ const emit = defineEmits<{ toggle: [] }>()
 const route = useRoute()
 const router = useRouter()
 
-const profile = ref<UserProfile | null>(null)
-const playlists = ref<PlaylistSimple[]>([])
-const loading = ref(true)
+const profile = computed(() => ncmSession.profile)
+const playlists = shallowRef<PlaylistSimple[]>([])
+const loading = ref(false)
 const failed = ref(false)
+let request = 0
 
 const nav = [
     { to: "/app", label: "首页", icon: Home, exact: true },
@@ -40,26 +42,39 @@ function isActive(to: string, exact: boolean) {
 
 const displayPlaylists = computed(() => playlists.value.filter((p) => p.id !== 0).slice(0, 40))
 
-async function load() {
-    loading.value = true
+async function load(force = false) {
+    const revision = ++request
+    if (props.collapsed || !ncmSession.cookie || !profile.value?.userId) {
+        loading.value = false
+        return
+    }
+    loading.value = playlists.value.length === 0
     failed.value = false
     try {
-        const cfg = await loadConfig()
-        profile.value = cfg.ncmProfile
-        if (cfg.ncmProfile?.userId) {
-            const res = await ncmUserPlaylist(cfg.ncmProfile.userId, cfg.ncmCookie || undefined)
-            playlists.value = res.playlist ?? []
-        } else {
-            playlists.value = []
-        }
+        const result = await getMyPlaylists(force)
+        if (revision === request) playlists.value = result
     } catch {
-        failed.value = true
+        if (revision === request) failed.value = true
     } finally {
-        loading.value = false
+        if (revision === request) loading.value = false
     }
 }
 
-onMounted(load)
+watch(
+    [() => ncmSession.cookie, () => profile.value?.userId],
+    () => {
+        playlists.value = []
+        failed.value = false
+        void load()
+    },
+    { immediate: true },
+)
+watch(
+    () => props.collapsed,
+    () => void load(),
+)
+onBeforeUnmount(() => request++)
+if (!ncmSession.ready) void loadConfig().catch(() => {})
 
 function openPlaylist(id: number) {
     router.push(`/app/playlists/${id}`)
@@ -75,30 +90,38 @@ function openPlaylist(id: number) {
             </AppIconButton>
         </div>
 
-        <nav class="nav scroll-area">
+        <nav class="nav scroll-area" aria-label="音乐库">
             <div class="group">
-                <RouterLink
+                <component
+                    :is="props.collapsed ? AppTooltip : 'div'"
                     v-for="item in nav"
                     :key="item.to"
-                    :to="item.to"
-                    class="nav-item"
-                    :class="isActive(item.to, item.exact) && 'is-active'"
-                    :aria-label="props.collapsed ? item.label : undefined"
-                    :aria-current="isActive(item.to, item.exact) ? 'page' : undefined"
+                    v-bind="props.collapsed ? { content: item.label, side: 'right' } : {}"
+                    class="nav-trigger"
                 >
-                    <AppTooltip v-if="props.collapsed" :content="item.label" side="right">
-                        <component :is="item.icon" :size="16" class="shrink-0" />
-                    </AppTooltip>
-                    <component :is="item.icon" v-else :size="16" class="shrink-0" />
-                    <span v-if="!props.collapsed" class="truncate">{{ item.label }}</span>
-                </RouterLink>
+                    <RouterLink
+                        :to="item.to"
+                        class="nav-item"
+                        :class="isActive(item.to, item.exact) && 'is-active'"
+                        :aria-label="props.collapsed ? item.label : undefined"
+                        :aria-current="isActive(item.to, item.exact) ? 'page' : undefined"
+                    >
+                        <component :is="item.icon" :size="16" class="shrink-0" aria-hidden="true" />
+                        <span v-if="!props.collapsed" class="truncate">{{ item.label }}</span>
+                    </RouterLink>
+                </component>
             </div>
 
             <div v-if="!props.collapsed" class="group">
                 <div class="group-head">
                     <span class="group-label">我的歌单</span>
-                    <AppIconButton label="刷新歌单" size="xs" :disabled="loading" @click="load">
-                        <RefreshCw :size="12" :class="loading && 'animate-spin'" />
+                    <AppIconButton
+                        label="刷新歌单"
+                        size="sm"
+                        :disabled="!profile || loading"
+                        @click="load(true)"
+                    >
+                        <RefreshCw :size="13" />
                     </AppIconButton>
                 </div>
 
@@ -131,29 +154,43 @@ function openPlaylist(id: number) {
                     </button>
                 </template>
 
-                <p v-if="!loading && displayPlaylists.length === 0" class="empty-hint">
-                    {{ failed ? "歌单加载失败" : "登录后显示你的歌单" }}
+                <p
+                    v-if="!loading && (failed || !displayPlaylists.length)"
+                    class="empty-hint"
+                    role="status"
+                >
+                    {{ failed ? "歌单加载失败" : profile ? "暂无歌单" : "登录后显示你的歌单" }}
                 </p>
             </div>
         </nav>
 
         <div class="foot">
-            <RouterLink
-                to="/app/settings"
-                class="nav-item"
-                :class="route.path.startsWith('/app/settings') && 'is-active'"
+            <component
+                :is="props.collapsed ? AppTooltip : 'div'"
+                v-bind="props.collapsed ? { content: '设置', side: 'right' } : {}"
+                class="nav-trigger"
             >
-                <Settings :size="16" class="shrink-0" />
-                <span v-if="!props.collapsed">设置</span>
-            </RouterLink>
+                <RouterLink
+                    to="/app/settings"
+                    class="nav-item"
+                    :class="route.path.startsWith('/app/settings') && 'is-active'"
+                    :aria-label="props.collapsed ? '设置' : undefined"
+                >
+                    <Settings :size="16" class="shrink-0" aria-hidden="true" />
+                    <span v-if="!props.collapsed">设置</span>
+                </RouterLink>
+            </component>
 
             <button
                 type="button"
                 class="account"
                 :class="props.collapsed && 'account--collapsed'"
+                :aria-label="
+                    props.collapsed ? (profile ? '网易云账号设置' : '登录网易云音乐') : undefined
+                "
                 @click="router.push('/app/settings/ncm')"
             >
-                <span class="avatar">
+                <span class="avatar" aria-hidden="true">
                     <img v-if="profile?.avatarUrl" :src="profile.avatarUrl" alt="" />
                     <span v-else>{{ profile ? profile.nickname.slice(0, 1) : "?" }}</span>
                 </span>
@@ -190,7 +227,6 @@ function openPlaylist(id: number) {
     overflow: hidden;
     background: var(--surface);
     border-right: 1px solid var(--sep);
-    transition: width 200ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .sidebar--collapsed {
@@ -254,7 +290,7 @@ function openPlaylist(id: number) {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 26px;
+    height: 32px;
     padding: 0 4px 0 10px;
     margin-bottom: 2px;
 }
@@ -266,6 +302,10 @@ function openPlaylist(id: number) {
     color: var(--fg-3);
 }
 
+.nav-trigger {
+    display: flex;
+}
+
 .nav-item {
     display: flex;
     align-items: center;
@@ -273,13 +313,13 @@ function openPlaylist(id: number) {
     width: 100%;
     height: 32px;
     padding: 0 10px;
-    border-radius: 7px;
+    border-radius: var(--radius-md);
     font-size: 13px;
     font-weight: 500;
     color: var(--fg-2);
     transition:
-        background-color 120ms ease,
-        color 120ms ease;
+        background-color var(--dur-1) var(--ease-out),
+        color var(--dur-1) var(--ease-out);
 }
 
 .nav-item:hover {
