@@ -1,5 +1,13 @@
+#[cfg(desktop)]
+mod ncm_worker;
 #[cfg(mobile)]
 mod smtc_mobile;
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn ncm_request() -> Result<(), &'static str> {
+    Err("remote_only")
+}
 
 #[tauri::command]
 fn get_platform() -> &'static str {
@@ -139,6 +147,8 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            #[cfg(desktop)]
+            ncm_worker::setup(app);
             #[cfg(mobile)]
             {
                 use tauri_plugin_media_session::MediaSessionExt;
@@ -149,6 +159,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_platform,
+            #[cfg(desktop)]
+            ncm_worker::ncm_request,
+            #[cfg(not(desktop))]
+            ncm_request,
             #[cfg(target_os = "windows")]
             list_gpus,
             #[cfg(target_os = "windows")]
@@ -160,6 +174,12 @@ pub fn run() {
             #[cfg(mobile)]
             smtc_mobile::smtc_clear
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = _event {
+                ncm_worker::shutdown(_app);
+            }
+        });
 }

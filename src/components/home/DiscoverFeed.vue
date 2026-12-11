@@ -3,7 +3,6 @@ import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
 import { Disc3, RefreshCw } from "@lucide/vue"
 import { toast } from "vue-sonner"
-import PageHeader from "@/components/kit/PageHeader.vue"
 import SectionHeader from "@/components/kit/SectionHeader.vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
@@ -17,6 +16,12 @@ import { addToQueue, play, player } from "@/lib/player"
 import { getCachedDetail, setCachedDetail } from "@/lib/playlistCache"
 import { toggleLike } from "@/lib/ncmActions"
 import { loadConfig } from "@/lib/store"
+import type { FeaturedPlaylist } from "@/components/home/types"
+
+interface PersonalizedRes {
+    code: number
+    result?: { id: number; name: string; picUrl?: string; playCount?: number }[]
+}
 
 interface PlaylistCardData {
     id: number
@@ -25,16 +30,15 @@ interface PlaylistCardData {
     playCount?: number
 }
 
-interface PersonalizedRes {
-    code: number
-    result?: { id: number; name: string; picUrl?: string; playCount?: number }[]
-}
-
 // 网易云「新歌榜」歌单，用作新歌速递的数据源
 const NEW_SONG_PLAYLIST_ID = 3779629
 const RECOMMEND_LIMIT = 10
-const NEW_SONG_LIMIT = 10
+const NEW_SONG_LIMIT = 8
 const CHART_LIMIT = 12
+
+const emit = defineEmits<{
+    featured: [item: FeaturedPlaylist | null]
+}>()
 
 const router = useRouter()
 
@@ -56,6 +60,10 @@ const refreshing = ref(false)
 
 // 推荐与排行榜共用 /toplist 请求，避免同一次刷新重复拉取
 let chartPromise: Promise<PlaylistCardData[]> | null = null
+
+function syncFeatured() {
+    emit("featured", recommended.value[0] ?? null)
+}
 
 function fetchCharts(): Promise<PlaylistCardData[]> {
     if (!chartPromise) {
@@ -92,6 +100,7 @@ async function loadRecommended(): Promise<boolean> {
         if (list.length === 0) throw new Error("empty-personalized")
         recommended.value = list
         recFallback.value = false
+        syncFeatured()
         return true
     } catch {
         // 个性化推荐不可用时退回榜单数据，首屏不留空白
@@ -100,6 +109,7 @@ async function loadRecommended(): Promise<boolean> {
             if (fallback.length === 0) throw new Error("empty-fallback")
             recommended.value = fallback
             recFallback.value = true
+            syncFeatured()
             return true
         } catch {
             recFallback.value = false
@@ -127,8 +137,7 @@ async function loadNewSongs(force = false): Promise<boolean> {
         const tracks = res.playlist?.tracks ?? []
         if (tracks.length === 0) throw new Error("empty-new-songs")
         newSongs.value = tracks.slice(0, NEW_SONG_LIMIT)
-        // 与旧版一致：缓存未截断的曲目并标记 complete=false，
-        // 避免发现页的部分列表污染歌单详情页
+        // 缓存未截断的曲目并标记 complete=false，避免首页的部分列表污染歌单详情页
         if (res.playlist) setCachedDetail(NEW_SONG_PLAYLIST_ID, res.playlist, tracks, false)
         return true
     } catch {
@@ -231,24 +240,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="page" data-page="discover">
-        <PageHeader title="发现" description="每天更新的推荐歌单、新歌与榜单。">
-            <template #actions>
-                <AppButton
-                    variant="secondary"
-                    size="sm"
-                    :loading="refreshing"
-                    aria-label="刷新发现页内容"
-                    @click="refreshAll"
-                >
-                    <template #icon>
-                        <RefreshCw :size="13" aria-hidden="true" />
-                    </template>
-                    刷新
-                </AppButton>
-            </template>
-        </PageHeader>
-
+    <div class="discover-feed">
         <!-- 推荐歌单 -->
         <section
             class="section"
@@ -256,7 +248,22 @@ onMounted(() => {
             aria-label="推荐歌单"
             :aria-busy="recLoading"
         >
-            <SectionHeader title="推荐歌单" />
+            <SectionHeader title="推荐歌单">
+                <template #trailing>
+                    <AppButton
+                        variant="plain"
+                        size="sm"
+                        :loading="refreshing"
+                        aria-label="刷新推荐内容"
+                        @click="refreshAll"
+                    >
+                        <template #icon>
+                            <RefreshCw :size="13" aria-hidden="true" />
+                        </template>
+                        刷新
+                    </AppButton>
+                </template>
+            </SectionHeader>
 
             <div
                 v-if="recLoading"
@@ -369,7 +376,7 @@ onMounted(() => {
 
             <div v-if="chartLoading" class="flex gap-4 overflow-hidden" role="status">
                 <span class="sr-only">正在加载排行榜</span>
-                <div v-for="i in 6" :key="i" class="w-35 shrink-0">
+                <div v-for="i in 6" :key="i" class="w-[140px] shrink-0">
                     <AppSkeleton rounded="lg" class="aspect-square w-full" />
                     <AppSkeleton class="mt-2 h-3.5 w-11/12" />
                     <AppSkeleton class="mt-2 h-3 w-1/3" />
@@ -394,7 +401,7 @@ onMounted(() => {
                 role="list"
                 class="stagger no-scrollbar -mx-1 flex snap-x gap-4 overflow-x-auto overscroll-x-contain px-1 py-1"
             >
-                <li v-for="item in charts" :key="item.id" class="w-35 shrink-0 snap-start">
+                <li v-for="item in charts" :key="item.id" class="w-[140px] shrink-0 snap-start">
                     <PlaylistCard
                         :id="item.id"
                         :name="item.name"

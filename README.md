@@ -50,6 +50,8 @@ npm run build
 npm run tauri build
 ```
 
+Tauri 的开发和构建命令会校验并准备固定版本的 Node.js，以及锁定的网易云 API 依赖。干净环境下首次准备需要联网；下载较慢或只运行 `cargo check` 时，可先在项目根目录运行 `npm run prepare:ncm-worker`。手动为另一平台准备时，使用 `npm run prepare:ncm-worker -- <Rust 目标三元组>`。生成的运行时和依赖不纳入 Git。
+
 代码检查：
 
 ```bash
@@ -59,7 +61,11 @@ npm run lint:check
 
 ## 接口配置
 
-默认 API 地址为 `VITE_API_NCM_BASE=https://netease-music-ae.loaf.dpdns.org`。可在 `.env` 中替换为自建的 [NeteaseCloudMusicApiEnhanced](https://github.com/neteasecloudmusicapienhanced/api-enhanced) 服务。
+桌面安装包内置 Node.js 与 [NeteaseCloudMusicApiEnhanced](https://github.com/neteasecloudmusicapienhanced/api-enhanced)，无需另装 Node.js。Flozen 首次调用接口时启动进程，通过标准输入和输出调用 API 模块，不开启本地 HTTP 服务；空闲 60 秒后回收进程。这省掉了远程代理的一跳，但仍需联网访问网易云。
+
+`VITE_API_NCM_BASE` 供浏览器开发使用。桌面端只在本地进程不可用或管道中断时，使用它重试不带凭据的公开读取；扫码登录、带 Cookie 的请求和写操作不会自动转发到远程服务。可在 `.env` 中配置自建的兼容服务。
+
+内置 Node.js 运行时要求 macOS 13.5 或更高版本，Linux 需 glibc 2.28 或更高版本（并满足 Tauri 的系统依赖）。
 
 ## 说明
 

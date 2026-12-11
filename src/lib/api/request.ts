@@ -1,10 +1,26 @@
+import { invoke, isTauri } from "@tauri-apps/api/core"
 import { loadConfig, saveConfig } from "../store"
 
-// 去除 BASE 尾部的斜杠，拼接时统一为单斜杠，避免出现 `//path` 导致的重定向/CORS 问题
-const BASE = (import.meta.env.VITE_API_NCM_BASE as string).replace(/\/+$/, "")
+const REMOTE_BASE = (import.meta.env.VITE_API_NCM_BASE ?? "").replace(/\/+$/, "")
 
-function ts() {
-    return Date.now()
+// 桌面端仅允许无凭据的公开读取切到远端。不重放写请求，也不切换扫码流程。
+const PUBLIC_READS = new Set([
+    "/personalized",
+    "/toplist",
+    "/cloudsearch",
+    "/search/suggest",
+    "/search/hot/detail",
+    "/lyric",
+    "/song/detail",
+    "/song/url/v1",
+    "/playlist/detail",
+    "/playlist/track/all",
+])
+
+interface NcmReply {
+    status: number
+    body: unknown
+    cookie?: string | string[]
 }
 
 let cachedIP = ""
@@ -78,41 +94,69 @@ export function warmRealIP() {
     void getRealIP().catch(() => "")
 }
 
-export async function post<T>(path: string, params?: Record<string, string>): Promise<T> {
-    // 关键：同步取用缓存；没有就立刻放行并在后台解析，绝不 await
+function unwrapBody<T>(body: unknown, cookie?: string | string[]): T {
+    // 扫码登录可能把 cookie 放在外层；上层统一从业务响应读取。
+    if (cookie && body && typeof body === "object" && !Array.isArray(body) && !("cookie" in body)) {
+        const value = Array.isArray(cookie)
+            ? cookie
+                  .map((entry) => entry.split(";")[0].trim())
+                  .filter(Boolean)
+                  .join("; ")
+            : cookie
+        return { ...body, cookie: value } as T
+    }
+    return body as T
+}
+
+async function postRemote<T>(path: string, params: Record<string, string>): Promise<T> {
+    if (!REMOTE_BASE) throw new Error("没有配置远程网易云接口")
     if (!cachedIP) warmRealIP()
-    const realIP = cachedIP
-    const query = new URLSearchParams({ timestamp: String(ts()) })
-    if (realIP) query.set("realIP", realIP)
-    const body = new URLSearchParams(params)
-    const url = `${BASE}/${path.replace(/^\/+/, "")}?${query}`
-    const r = await fetch(url, {
+    const query = new URLSearchParams({ timestamp: String(Date.now()) })
+    if (cachedIP) query.set("realIP", cachedIP)
+    const url = `${REMOTE_BASE}/${path.replace(/^\/+/, "")}?${query}`
+    const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body,
-        signal: AbortSignal.timeout(15000),
+        body: new URLSearchParams(params),
+        signal: AbortSignal.timeout(15_000),
     })
-    if (!r.ok) throw new Error(`HTTP ${r.status} · ${path}`)
-    const raw = await r.json()
-    // jelly 后端对部分接口（如歌单写操作、登录轮询）返回 {status, body, cookie} 包装结构。
-    // 仅当同时存在 status 与 body 字段时判定为包装，避免误伤普通接口。
+    if (!response.ok) throw new Error(`HTTP ${response.status} · ${path}`)
+    const raw = await response.json()
+    // 某些旧远程服务也会返回 {status, body, cookie} 包装。
     if (
         raw &&
         typeof raw === "object" &&
-        !Array.isArray(raw) &&
         "status" in raw &&
-        "body" in raw &&
         raw.body &&
         typeof raw.body === "object"
     ) {
-        const bodyObj = raw.body as Record<string, unknown>
-        // 登录等接口的 cookie 在包装外层，合并进 body 供上层使用
-        if (raw.cookie && !("cookie" in bodyObj)) {
-            bodyObj.cookie = Array.isArray(raw.cookie)
-                ? (raw.cookie as string[]).map((c) => c.split(";")[0].trim()).join("; ")
-                : raw.cookie
-        }
-        return bodyObj as T
+        return unwrapBody<T>(raw.body, raw.cookie)
     }
     return raw as T
+}
+
+export async function post<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+    if (!isTauri()) return postRemote<T>(path, params)
+
+    let result: NcmReply
+    try {
+        result = await invoke<NcmReply>("ncm_request", { path, params })
+    } catch (error) {
+        if (
+            error === "remote_only" ||
+            ((error === "unavailable" || error === "interrupted") &&
+                PUBLIC_READS.has(path) &&
+                !params.cookie)
+        ) {
+            return postRemote<T>(path, params)
+        }
+        const message =
+            error === "busy" ? "本地网易云请求过多，请稍后重试" : `本地网易云请求失败 · ${path}`
+        throw Object.assign(new Error(message), { cause: error })
+    }
+
+    if (result.status < 200 || result.status >= 300) {
+        throw new Error(`HTTP ${result.status} · ${path}`)
+    }
+    return unwrapBody<T>(result.body, result.cookie)
 }

@@ -23,7 +23,6 @@ const router = useRouter()
 
 const TITLES: Record<string, string> = {
     home: "首页",
-    discover: "发现",
     search: "搜索",
     playlists: "歌单",
     "playlist-detail": "歌单",

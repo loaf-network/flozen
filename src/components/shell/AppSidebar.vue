@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import {
-    Compass,
     Home,
     ListMusic,
     RefreshCw,
@@ -30,7 +29,6 @@ const failed = ref(false)
 
 const nav = [
     { to: "/app", label: "首页", icon: Home, exact: true },
-    { to: "/app/discover", label: "发现", icon: Compass, exact: false },
     { to: "/app/search", label: "搜索", icon: Search, exact: false },
     { to: "/app/playlists", label: "歌单", icon: ListMusic, exact: false },
 ]
@@ -85,6 +83,7 @@ function openPlaylist(id: number) {
                     :to="item.to"
                     class="nav-item"
                     :class="isActive(item.to, item.exact) && 'is-active'"
+                    :aria-label="props.collapsed ? item.label : undefined"
                     :aria-current="isActive(item.to, item.exact) ? 'page' : undefined"
                 >
                     <AppTooltip v-if="props.collapsed" :content="item.label" side="right">
@@ -206,7 +205,7 @@ function openPlaylist(id: number) {
 
 .sidebar--collapsed .nav {
     padding: 10px 10px 8px;
-    /* 收起态只有 4 个导航图标，不需要任何纵向滚动 */
+    /* 收起态只有 3 个导航图标，不需要任何纵向滚动 */
     overflow-y: hidden;
     scrollbar-width: none;
 }

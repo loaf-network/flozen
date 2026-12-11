@@ -1,0 +1,4 @@
+# Prepared by beforeDevCommand; restart `tauri dev` after editing the worker.
+/binaries/
+/ncm-worker-runtime/
+/ncm-worker/

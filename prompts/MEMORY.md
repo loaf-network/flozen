@@ -31,8 +31,8 @@
 
 - vue-router v4，安装: `npm install vue-router@4 --legacy-peer-deps`
 - Tauri Store: `@tauri-apps/plugin-store` (npm) + `tauri-plugin-store` (Rust)
-- NCM API: `VITE_API_NCM_BASE` 环境变量
-- NCM realIP: 所有请求自动附加 `realIP` 参数，IP 通过 `https://api.ipify.org` 获取并缓存在 Store
+- NCM API：桌面首选 Tauri `ncm_request` + Node 标准输入输出，浏览器或符合条件的公开读取降级才使用 `VITE_API_NCM_BASE`。
+- NCM realIP：仅远程请求附加；自动获取结果缓存于 Store，不阻塞请求。本地进程不使用该参数。
 - NCM 二维码登录: `/login/qr/key` → `/login/qr/create` → 轮询 `/login/qr/check`
 - NCM 用户信息: `getNcmAccount(cookie)`
 - NCM 退出登录: `ncmLogout()`（调用 `/logout` 接口）
@@ -63,6 +63,12 @@
 
 ## 工作总结
 
+### 2026-12-11 首页整合 / Tooltip / 本地 API
+
+- **首页与侧栏**：首页融合发现内容、Banner 和精简的听歌历史（支持清除后撤销）；`/app/discover` 重定向 `/app`。侧栏 Tooltip 通过 Teleport + fixed 脱离裁切，按视口自动翻转与限位，收起导航保留 `aria-label`。
+- **旧 HTTP 方案归档**：本地分支 `backup/ncm-http-sidecar` 的 `2d11ea1` 保留完整 Windows 原型（含 115 MB 二进制，仅本地保存）。新分支 `feat/ncm-ipc-worker` 自 `main` 起步并保留 UI 改动，旧大文件不进入其历史。
+- **本地 API 方案三**：随包 Node 24.19.0 和锁定的 API 4.42.0 通过 Tauri 接口及标准输入输出按需调用白名单模块，无本地端口；空闲 60 秒回收，仅无凭据的公开读取可远程降级。Tauri 自动校验并准备运行时，单独 `cargo check` 前先 `npm run prepare:ncm-worker`，生成物不入 Git。Windows 使用 Node 的 `--preserve-symlinks` 和 `--preserve-symlinks-main` 兼容 Tauri 长路径；已验证推荐、歌单、无监听端口及空闲回收，macOS/Linux 未实机验证。
+
 ### 2026-12-06
 
 - **README 重写**：改为纯文字极简排版，标题/简介居中、功能列表加 emoji；头部使用 `src-tauri/icons/128x128@2x.png` logo 和 shields.io 的 Release / Stars / License 徽章（蓝、黄、绿配色；不显示系统平台徽章）。
@@ -92,10 +98,9 @@ src/
 ├── router/index.ts
 ├── pages/
 │   ├── Landing.vue              # 首次引导（扫码/Cookie）
-│   ├── Home.vue                 # 首页（问候 + 继续聆听 + 最近播放）
+│   ├── Home.vue                 # 首页（Banner + 听歌历史 + 发现内容）
 │   ├── Player.vue               # 全屏播放页（流体背景，受保护）
 │   ├── Search.vue               # 搜索（建议/热搜/网格列表/无限滚动）
-│   ├── Discover.vue             # 发现（推荐/新歌/排行榜）
 │   ├── Settings.vue             # 设置入口
 │   ├── PlaylistDetail.vue       # 歌单列表 + 详情
 │   └── settings/                # LNProfile, 3RDAccount, Appearance, Privacy, Toolbox, About
@@ -105,6 +110,7 @@ src/
 │   ├── player/                  # PlayerControls / PlayerSlider / AddToPlaylistDialog / PlayQueuePanel
 │   ├── settings/                # SettingsGroup / SettingsRow / AccentSwatch
 │   ├── discover/                # PlaylistCard / SectionError
+│   ├── home/                    # HomeBanner / HistoryStrip / DiscoverFeed / types
 │   ├── AppLayout.vue
 │   ├── SplashScreen.vue
 │   ├── SongCard.vue / SongGrid.vue / SongRow.vue
@@ -130,8 +136,8 @@ src/
 - `/landing` → 登录引导（扫码/Cookie，可跳过）
 - `/player` → **播放页**（独立全屏覆盖层）
 - `/app` → AppLayout
-    - `/app` → Home
-    - `/app/discover` → 发现页
+    - `/app` → Home（含发现内容）
+    - `/app/discover` → 重定向 `/app`
     - `/app/search` → 搜索页
     - `/app/playlists` → 歌单（列表态）
     - `/app/playlists/:id` → 歌单详情

@@ -24,8 +24,7 @@ const router = createRouter({
                 },
                 {
                     path: "discover",
-                    name: "discover",
-                    component: () => import("@/pages/Discover.vue"),
+                    redirect: { name: "home" },
                 },
                 {
                     path: "search",

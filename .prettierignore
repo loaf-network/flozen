@@ -4,3 +4,5 @@ node_modules
 .agents
 prompts
 .github/workflows/
+CHANGELOG.md
+.ncm-api-build/

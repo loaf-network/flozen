@@ -125,7 +125,7 @@ async function fetchRealIP() {
             <SettingsGroup label="数据" name="data">
                 <SettingsRow
                     title="本地存储"
-                    description="设置、播放记录与登录状态仅保存在本机，不会上传到服务器。"
+                    description="设置、播放记录与登录状态保存在本机。登录凭据仅用于请求网易云的账号服务。"
                 >
                     <template #leading>
                         <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
@@ -154,7 +154,7 @@ async function fetchRealIP() {
             <SettingsGroup label="网络" name="network">
                 <SettingsRow
                     title="网络标识（realIP）"
-                    description="请求网易云接口时附加的公网 IP 参数，可手动指定或自动获取；留空保存即恢复自动获取。"
+                    description="仅请求远程接口时附加的公网 IP。本地网易云进程不使用此设置；留空保存即恢复自动获取。"
                     stacked
                 >
                     <div class="flex items-center gap-2">
