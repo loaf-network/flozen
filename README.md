@@ -67,6 +67,14 @@ npm run lint:check
 
 内置 Node.js 运行时要求 macOS 13.5 或更高版本，Linux 需 glibc 2.28 或更高版本（并满足 Tauri 的系统依赖）。
 
+首页在已登录时读取当前网易云账号的每日推荐，访客使用公开推荐；搜索页的四个榜单在展开时加载。
+
+## 跨平台构建与发布
+
+[GitHub Actions](.github/workflows/release.yml) 在 PR 和主分支提交上运行 Windows x64、macOS Intel / Apple 芯片、Linux x64 的原生检查和打包，不发布。Windows 产物为 MSI 和 NSIS，macOS 为两个架构各一份 DMG，Linux 为 DEB 和 AppImage。
+
+`npm run release` 只在本地更新版本和变更日志、创建提交与 `v<版本号>` 标签。只有将匹配项目版本且有对应变更日志的标签推送到 GitHub，才会进入发布流程。四个构建全部成功、六份安装包全部通过校验后才发布。已有同名 Release（含草稿）不会被覆盖。
+
 ## 说明
 
 - 本项目仅供个人学习使用，禁止商用或用于非法用途；与网易云音乐官方无关联。

@@ -12,7 +12,7 @@
 ## 通用规则
 
 - **UI 标准以 `prompts/UI-STANDARD.md` 为权威**：苹果 HIG 审美 + 液态玻璃；只有功能层（标题栏/侧栏/弹层）可用玻璃，内容层禁用；大改前先读该文件。
-- 界面追求克制、高级、流畅：字号用 UI-STANDARD 的 `.t-*` 字阶，动效时长 90/160/240/360ms，禁止 `mode="out-in"`。
+- 界面参考 Apple 与 Linear：内容层用清晰的排版、留白和封面形成层次，保持颜色、字体、间距、圆角、图标、动效一致。同步验证键盘、焦点、读屏状态、窄窗口与减少动态效果。字号用 UI-STANDARD 的 `.t-*` 字阶，动效时长 90/160/240/360ms，禁止 `mode="out-in"`。
 - 旧 UI 组件库及其目录已全部移除；统一使用 `src/components/kit/` 自研组件（20 个，见目录结构）。
 - 颜色只使用语义令牌（`--bg/--surface/--fg/--accent/--sep` 等），禁止硬编码；强调色在 `src/lib/store.ts` 的 `ACCENTS` 扩展。
 - 图标统一使用 `@lucide/vue`，不要手写 SVG。
@@ -63,33 +63,21 @@
 
 ## 工作总结
 
-### 2026-12-11 首页整合 / Tooltip / 本地 API
+### 2026-12-12 主分支整合与体验优化
 
-- **首页与侧栏**：首页融合发现内容、Banner 和精简的听歌历史（支持清除后撤销）；`/app/discover` 重定向 `/app`。侧栏 Tooltip 通过 Teleport + fixed 脱离裁切，按视口自动翻转与限位，收起导航保留 `aria-label`。
-- **旧 HTTP 方案归档**：本地分支 `backup/ncm-http-sidecar` 的 `2d11ea1` 保留完整 Windows 原型（含 115 MB 二进制，仅本地保存）。新分支 `feat/ncm-ipc-worker` 自 `main` 起步并保留 UI 改动，旧大文件不进入其历史。
-- **本地 API 方案三**：随包 Node 24.19.0 和锁定的 API 4.42.0 通过 Tauri 接口及标准输入输出按需调用白名单模块，无本地端口；空闲 60 秒回收，仅无凭据的公开读取可远程降级。Tauri 自动校验并准备运行时，单独 `cargo check` 前先 `npm run prepare:ncm-worker`，生成物不入 Git。Windows 使用 Node 的 `--preserve-symlinks` 和 `--preserve-symlinks-main` 兼容 Tauri 长路径；已验证推荐、歌单、无监听端口及空闲回收，macOS/Linux 未实机验证。
+- **本地网易云**：`358e355` 已入本地 `main`。Node 24.19.0 / API 4.42.0 通过 Tauri 管道按需调用模块，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
+- **账号和首页**：共享配置快照和可观察会话；扫码逐次轮询，账号切换后丢弃旧结果。已登录用 `/recommend/resource`，访客用 `/personalized`。首页保留封面 Banner、听歌历史与推荐；侧栏提示脱离裁切且支持键盘焦点。
+- **搜索**：热搜、热歌、飙升、新歌四榜在展开时才请求；公开预览缓存 10 分钟，不污染完整歌单缓存。
+- **播放开销**：用 `timeupdate` 采样代替逐帧全局刷新，结构快照与小型进度对象分存；两处频谱共享采样，窗口隐藏或开启减少动态效果时停绘。11 秒合成测试：进度状态 660→44 次、全局 rAF 661→0、周期写 91,020→65 字节（JSON 载荷，非整机 CPU 或内存）。
+- **发布**：PR、`main`、`v*` tag 使用四个原生构建目标；macOS 挂载 DMG，Linux 解包 DEB/AppImage 冒烟验证。只有 tag 且六份资产齐全才发布；`npm run release` 仅本地提交和打标签。Windows worker 与 Rust 编译已验证，macOS/Linux 待 Actions 首跑。
 
-### 2026-12-06
+### 较早改动
 
-- **README 重写**：改为纯文字极简排版，标题/简介居中、功能列表加 emoji；头部使用 `src-tauri/icons/128x128@2x.png` logo 和 shields.io 的 Release / Stars / License 徽章（蓝、黄、绿配色；不显示系统平台徽章）。
-- **README 修正**：修正错别字、Node.js 版本要求（ESLint 10 要求 `^20.19.0 || ^22.13.0 || >=24`）及 MiSans「主用字体」的不准确表述（程序不内置字体，优先使用系统已安装字体）。
-- **同步远端 main**：`feat/rewrite-2026` 已合并至 `origin/main`（`0b90da7`），本地 `main` 已快进；保留 `.github/workflows/release.yml` 与 `CHANGELOG.md` 的未提交修改。
-- **本地排除**：`.agents/skills/apple-design/`、`.claude/`、`.zcode/`、`.playwright-mcp/`、`CLAUDE.md` 已加入 `.git/info/exclude`，仅本机生效、不进仓库。
+- **设计系统**：建立 `prompts/UI-STANDARD.md` 与 `src/components/kit/`，统一标题栏、侧栏和设置组件，移除旧 UI 库、内置字体与追踪模块。
+- **播放器**：保留媒体会话、LRC、队列、音质与会员限制、持久化与打卡。歌单缓存的 `complete` 标记避免部分 tracks 覆盖完整详情；媒体 URL 切换用 `loadSeq` 防止竞态。
+- **待决策**：在线更新（`tauri-plugin-updater`）尚未实现；实际 CPU/GPU、内存降幅需用原生 WebView 监测，不以合成计数代替。
 
-### 2026-12-05
-
-- **全应用重写（feat/rewrite-2026）**：建立 `prompts/UI-STANDARD.md`；新增 44px 紧凑标题栏、240/64px 可折叠侧栏、`src/components/kit/` 自研组件与统一页面结构；删除旧 UI 组件库及约 19.8MB 内置字体，主包 206.25→179.27 kB；`npm run lint` / `npm run build` 均通过。
-- **播放与交互打磨**：播放页抽屉过渡、真实音频电平条、播放队列拖拽、搜索框对齐、侧栏滚动条、设置列表 52px 行高及分组间距统一；`CommandPalette` 补 `items-start`，避免弹窗被纵向拉伸。
-- **依赖与体积**：移除 `@microsoft/clarity` 等追踪/分析功能；清理旧组件、死代码与冗余依赖。
-
-### 2026-08 功能与关键修复
-
-- **播放器核心**：全局 `player` 单例、LRC 歌词、播放队列/歌单管理、音质与会员限制、喜欢/加入歌单、搜索状态保持、播放状态持久化、下一首预加载与智能随机。
-- **系统媒体控件**：桌面使用 `navigator.mediaSession`（WebView2 映射 SMTC），移动端 `tauri-plugin-media-session`；`tauri-plugin-media` 0.1.1 实测不可用，已移除。
-- **关键 Bug 修复**：听歌打卡 30s 失效（统一 `nowMs()` 并前置节流）；随机播放污染歌单（`shuffleArray()` + `setQueue()` 防御性拷贝）；发现页缓存污染（`playlistCache` 加 `complete` 标记）；主题双写单读（Tauri Store 为唯一权威源）；播放脱节（`lastPlayedSong` + `rollbackCurrentSong()` + `loadSeq` 竞态防护）；`loadConfig()` 加内存缓存。
-- **API / 账号**：统一解包 `{status, body, cookie}` 响应；realIP 多源校验；SVIP 判定恢复 `musicPackage`；搜索建议字段归一化，修复搜索页崩溃；新增 Issue 模板。
-- **平台与发布**：Windows 独显偏好需同时设置注册表与 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force_high_performance_gpu`；`target="_blank"` 外链依赖 `tauri-plugin-opener`，勿移除；release 工作流改为 draft + `finalize-release`，构建失败发 pre-release 并加警告，macOS dmg 路径已修复。
-- **待决策**：在线更新（`tauri-plugin-updater`）与 PR 期 CI 尚未实现；`.github/workflows/` 非明确要求不得修改。
+本地校验：`npm run lint`、`npm run build`、Windows `cargo check`、四项管道测试均通过。用测试账号数据在 Chromium 验证了首页推荐、退出切换、搜索榜单按需请求、窄窗口提示与键盘焦点；未使用真实账号。
 
 ### 项目结构 (模块化，2026-12-05 重写后)
 

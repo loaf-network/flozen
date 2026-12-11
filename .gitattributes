@@ -1,0 +1,2 @@
+# The Windows runner executes these scripts with Git Bash.
+scripts/ci/*.sh text eol=lf
