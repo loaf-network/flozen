@@ -17,10 +17,12 @@ import SettingsGroup from "@/components/settings/SettingsGroup.vue"
 import SettingsRow from "@/components/settings/SettingsRow.vue"
 import { compareVersions } from "@/lib/version"
 import pkg from "../../../package.json"
+import ncmWorkerPkg from "../../../src-tauri/ncm-worker/package.json"
 import licenseText from "../../../LICENSE?raw"
 
 const router = useRouter()
 const version = ref(pkg.version)
+const ncmApiVersion = ncmWorkerPkg.dependencies["@neteasecloudmusicapienhanced/api"]
 const loading = ref(true)
 const checking = ref(false)
 const latestVersion = ref("")
@@ -142,7 +144,7 @@ function back() {
                     </div>
                 </div>
             </AppCard>
-            <SettingsGroup label="版本" loading :rows="2" />
+            <SettingsGroup label="版本" loading :rows="3" />
             <SettingsGroup label="项目" loading :rows="4" />
             <SettingsGroup label="开源许可" loading :rows="1" />
         </template>
@@ -179,6 +181,14 @@ function back() {
                 >
                     <span class="font-mono text-[12px] tabular-nums text-muted-foreground">
                         v{{ version }}
+                    </span>
+                </SettingsRow>
+                <SettingsRow
+                    title="内置 NCM API 版本"
+                    description="桌面版随应用打包的网易云音乐接口组件。"
+                >
+                    <span class="font-mono text-[12px] tabular-nums text-muted-foreground">
+                        v{{ ncmApiVersion }}
                     </span>
                 </SettingsRow>
                 <SettingsRow title="检查更新" :description="updateDescription">
