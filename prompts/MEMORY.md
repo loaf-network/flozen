@@ -24,7 +24,7 @@
 - 编写组件前检查 `src/components/kit/` 是否已有可复用组件。仅单页面使用的组件放在 `src/components/<page>/` 下。
 - 中文字体：系统字体栈 `-apple-system, "SF Pro Text", "Segoe UI Variable Text", "MiSans", "PingFang SC", "Microsoft YaHei UI"`，不引入远程字体。
 - 不使用 `tracking-tight/tighter`（对中文无效），统一使用 `tracking-normal`。
-- **禁止修改 `src/pages/Player.vue` 的流体背景**（`.fluid`/`.blob`/`@keyframes` 及其参数），只允许页面布局小修。
+- **保护播放器原有体验**：不要改 `src/pages/Player.vue` 的流体背景（`.fluid`/`.blob`/`@keyframes` 及其参数）；未经用户明确要求，不改 Apple Music 式聚焦歌词的布局、样式和动效（见 `prompts/USER_INTERFACE.md`）。
 - 每次修改代码后必须 `npm run lint`；用户未要求时不做 review，仅确保无编译错误。
 
 ## 经验积累
@@ -65,10 +65,10 @@
 
 ### 2026-12-12 主分支整合与体验优化
 
-- **本地网易云**：`358e355` 已入本地 `main`。Node 24.19.0 / API 4.42.0 通过 Tauri 管道按需调用模块，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
+- **本地网易云**：`358e355` 已入本地 `main`。Node 24.19.0 / API 4.42.0 通过 Tauri 管道按需调用模块，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。关于页显示内置 NCM API 版本，直接读取 worker 的依赖声明。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
 - **账号和首页**：共享配置快照和可观察会话；扫码逐次轮询，账号切换后丢弃旧结果。已登录用 `/recommend/resource`，访客用 `/personalized`。首页保留封面 Banner、听歌历史与推荐；侧栏提示脱离裁切且支持键盘焦点。
-- **搜索**：热搜、热歌、飙升、新歌四榜在展开时才请求；公开预览缓存 10 分钟，不污染完整歌单缓存。
-- **播放开销**：用 `timeupdate` 采样代替逐帧全局刷新，结构快照与小型进度对象分存；两处频谱共享采样，窗口隐藏或开启减少动态效果时停绘。11 秒合成测试：进度状态 660→44 次、全局 rAF 661→0、周期写 91,020→65 字节（JSON 载荷，非整机 CPU 或内存）。
+- **搜索**：四榜默认横向并列为一排，窄窗仅榜单区域横向滚动；空搜索时并行加载，各取前 15 项，公开预览缓存 10 分钟。歌曲榜保留封面和歌手，热搜不显示封面，前三名用金、银蓝、铜区分。
+- **播放开销**：用 `timeupdate` 采样代替逐帧全局刷新，结构快照与小型进度对象分存；两处频谱共享采样，窗口隐藏或开启减少动态效果时停绘。11 秒合成测试：进度状态 660→44 次、全局 rAF 661→0、周期写 91,020→65 字节（JSON 载荷，非整机 CPU 或内存）。已恢复原版聚焦歌词；用 Chromium 测试数据确认字号、模糊、悬停、长句居中与手动滚动后恢复跟随。
 - **发布**：PR、`main`、`v*` tag 使用四个原生构建目标；macOS 挂载 DMG，Linux 解包 DEB/AppImage 冒烟验证。只有 tag 且六份资产齐全才发布；`npm run release` 仅本地提交和打标签。Windows worker 与 Rust 编译已验证，macOS/Linux 待 Actions 首跑。
 
 ### 较早改动
@@ -77,7 +77,7 @@
 - **播放器**：保留媒体会话、LRC、队列、音质与会员限制、持久化与打卡。歌单缓存的 `complete` 标记避免部分 tracks 覆盖完整详情；媒体 URL 切换用 `loadSeq` 防止竞态。
 - **待决策**：在线更新（`tauri-plugin-updater`）尚未实现；实际 CPU/GPU、内存降幅需用原生 WebView 监测，不以合成计数代替。
 
-本地校验：`npm run lint`、`npm run build`、Windows `cargo check`、四项管道测试均通过。用测试账号数据在 Chromium 验证了首页推荐、退出切换、搜索榜单按需请求、窄窗口提示与键盘焦点；未使用真实账号。
+本地校验：`npm run lint`、`npm run build`、Windows `cargo check`、四项管道测试均通过。Chromium 用测试数据验证首页推荐和账号退出；搜索榜单在 1280px、1056px、800px 全部并列显示，430px 可用键盘在榜单内横向滚动。未使用真实账号。
 
 ### 项目结构 (模块化，2026-12-05 重写后)
 
