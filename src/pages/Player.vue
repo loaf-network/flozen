@@ -10,7 +10,7 @@ const motion = useVisualMotion()
 const fluidBg = ref(false)
 const fluidVisible = computed(() => fluidBg.value && motion.value)
 const lyricsEl = ref<HTMLDivElement>()
-let userScrolling = false
+const userScrolling = ref(false)
 const blobColors = ref([
     "rgba(30,20,20,0.55)",
     "rgba(20,20,30,0.45)",
@@ -23,7 +23,7 @@ const allLines = computed(() => player.lyrics)
 const currentIdx = computed(() => player.currentLyricIndex)
 
 function autoScroll(smooth = true) {
-    if (userScrolling || document.hidden) return
+    if (userScrolling.value || document.hidden) return
     const container = lyricsEl.value
     if (!container || container.querySelector(":focus-visible")) return
     const line = container.querySelector<HTMLElement>(".l--active")
@@ -31,6 +31,17 @@ function autoScroll(smooth = true) {
     // 只移动歌词滚动区，避免连带滚动页面和标题栏。
     const top = line.offsetTop - (container.clientHeight - line.offsetHeight) / 2
     container.scrollTo({ top, behavior: smooth && motion.value ? "smooth" : "instant" })
+}
+
+function settleLyricFocus(event: TransitionEvent) {
+    // 字号过渡结束后，用最终行高校正居中位置。
+    if (
+        event.propertyName === "font-size" &&
+        event.target instanceof HTMLElement &&
+        event.target.classList.contains("l--active")
+    ) {
+        autoScroll()
+    }
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -64,25 +75,24 @@ onBeforeUnmount(() => {
     if (returnTimer !== null) clearTimeout(returnTimer)
 })
 
-watch([currentIdx, allLines], () => autoScroll(), { flush: "post" })
+watch([currentIdx, allLines, userScrolling], () => autoScroll(), { flush: "post" })
 watch(motion, () => autoScroll(false), { flush: "post" })
 
 // 只监听用户意图：自动滚动产生的 scroll 事件不会抢占后续歌词跟随。
 function onScrollIntent() {
     if (!allLines.value.length) return
-    userScrolling = true
+    userScrolling.value = true
     if (returnTimer !== null) clearTimeout(returnTimer)
     returnTimer = setTimeout(() => {
         returnTimer = null
-        userScrolling = false
-        autoScroll()
+        userScrolling.value = false
     }, 2000)
 }
 
 function onClickLine(time: number) {
     if (returnTimer !== null) clearTimeout(returnTimer)
     returnTimer = null
-    userScrolling = false
+    userScrolling.value = false
     const previous = currentIdx.value
     seek(time)
     if (currentIdx.value === previous) autoScroll()
@@ -205,6 +215,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
                 @wheel.passive="onScrollIntent"
                 @touchmove.passive="onScrollIntent"
                 @pointerdown.self="onScrollIntent"
+                @transitionend="settleLyricFocus"
                 @keydown="
                     ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(
                         $event.key,
@@ -217,7 +228,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
                     :key="i"
                     type="button"
                     class="line"
-                    :class="{ 'l--active': i === currentIdx }"
+                    :class="{ 'l--active': !userScrolling && i === currentIdx }"
                     :aria-current="i === currentIdx ? 'true' : undefined"
                     @focus="onScrollIntent"
                     @click="onClickLine(line.time)"
@@ -444,7 +455,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     max-width: 440px;
 }
 
-/* ── 右列：字号、行高和间距在逐行高亮时保持稳定 ── */
+/* ── 右列：聚焦歌词 ── */
 .right {
     position: relative;
     z-index: 10;
@@ -452,12 +463,15 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     grid-column: 2;
     min-width: 0;
     overflow: hidden;
+    --lyrics-mask: linear-gradient(to bottom, transparent, var(--media-bg) 6% 94%, transparent);
+    -webkit-mask-image: var(--lyrics-mask);
+    mask-image: var(--lyrics-mask);
 }
 .lyrics {
     position: relative;
     height: 100%;
     overflow: hidden auto;
-    padding-inline: clamp(12px, 2.5vw, 32px);
+    padding-inline: clamp(12px, 2vw, 24px) clamp(12px, 2vw, 32px);
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: var(--media-rail) transparent;
@@ -468,26 +482,37 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 .line {
     display: block;
     width: 100%;
-    padding: 9px 12px;
-    border-inline-start: 2px solid transparent;
-    border-radius: var(--radius-md);
-    color: var(--media-fg-2);
-    font-size: clamp(16px, 2.5vw, 25px);
-    font-weight: 600;
-    line-height: 1.5;
+    padding: 12px 0;
+    color: color-mix(in srgb, var(--media-fg) 42%, transparent);
+    filter: blur(5px);
+    font-size: clamp(18px, 2.6vw, 26px);
+    line-height: 1.55;
     text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
+    transition:
+        filter 0.5s ease,
+        color 0.3s ease,
+        font-size 0.3s ease;
 }
-.line:hover,
 .l--active {
-    background: var(--media-hover);
+    padding: 16px 0;
     color: var(--media-fg);
+    filter: none;
+    font-size: clamp(26px, 3.8vw, 38px);
+    font-weight: 700;
 }
-.l--active {
-    border-inline-start-color: var(--media-fg);
+@media (hover: hover) {
+    .right:hover .line {
+        filter: none;
+    }
+    .line:not(.l--active):hover {
+        color: color-mix(in srgb, var(--media-fg) 70%, transparent);
+    }
 }
 .line:focus-visible {
+    color: var(--media-fg);
+    filter: none;
     outline-color: var(--media-fg);
     outline-offset: -2px;
 }
@@ -508,6 +533,12 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     }
     .artist {
         font-size: 13px;
+    }
+    .line {
+        padding: 8px 0;
+    }
+    .l--active {
+        padding: 10px 0;
     }
 }
 
