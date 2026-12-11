@@ -537,8 +537,18 @@ onBeforeUnmount(() => {
             </div>
         </div>
 
-        <section v-if="showWelcome" class="section mt-6 max-w-2xl" data-section="discover">
-            <SectionHeader title="排行榜" />
+        <section
+            v-if="showWelcome"
+            class="section ranking-section mt-6 max-w-7xl"
+            data-section="discover"
+        >
+            <SectionHeader title="排行榜">
+                <template #trailing>
+                    <span class="ranking-scroll-hint t-callout text-muted-foreground"
+                        >横向滚动查看更多</span
+                    >
+                </template>
+            </SectionHeader>
             <SearchRankings @search="searchRankedKeyword" @play="playRankedSong" />
             <p class="t-callout mt-4 text-muted-foreground">
                 回车搜索，↑ ↓ 选择建议，Esc 收起建议；页面内按 / 可随时回到搜索框。
@@ -657,6 +667,21 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.ranking-section {
+    container-type: inline-size;
+}
+
+.ranking-scroll-hint {
+    display: none;
+}
+
+/* 4 列最小宽度加上 3 个列间距。 */
+@container (width < 41.5rem) {
+    .ranking-scroll-hint {
+        display: inline;
+    }
+}
+
 /* 搜索栏贴住滚动容器顶部，负边距抵消 .page 内边距。 */
 .search-toolbar {
     position: sticky;

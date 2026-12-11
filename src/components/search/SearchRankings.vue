@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, shallowReactive, useId } from "vue"
-import { ArrowRight, ChevronRight, Play, Search } from "@lucide/vue"
+import { onMounted, shallowReactive, useId } from "vue"
+import { ArrowRight, Play, Search } from "@lucide/vue"
 import AppButton from "@/components/kit/AppButton.vue"
+import AppCover from "@/components/kit/AppCover.vue"
 import AppListRow from "@/components/kit/AppListRow.vue"
 import type { SearchSong } from "@/lib/api"
 import {
@@ -21,12 +22,8 @@ interface Panel {
 }
 
 const id = useId()
-const expanded = ref(new Set<RankingKey>())
 const panels = shallowReactive<Partial<Record<RankingKey, Panel>>>({})
-
-function triggerId(key: RankingKey) {
-    return `${id}-ranking-${key}`
-}
+const headingId = (key: RankingKey) => `${id}-ranking-${key}`
 
 async function populate(ranking: Ranking) {
     const { key } = ranking
@@ -44,24 +41,19 @@ async function populate(ranking: Ranking) {
     }
 }
 
-function toggle(ranking: Ranking) {
-    if (expanded.value.delete(ranking.key)) return
-    expanded.value.add(ranking.key)
-    void populate(ranking)
-}
+onMounted(() => {
+    for (const ranking of SEARCH_RANKINGS) void populate(ranking)
+})
 
 function retry(ranking: Ranking) {
-    // 重试按钮将移除，焦点留在仍可操作的对应榜单标题。
-    document.getElementById(triggerId(ranking.key))?.focus()
+    document.getElementById(headingId(ranking.key))?.focus()
     void populate(ranking)
 }
 
-function announce(ranking: Ranking) {
-    if (!expanded.value.has(ranking.key)) return ""
-    const panel = panels[ranking.key]
-    if (!panel || panel.status === "loading") return `正在加载${ranking.title}`
-    if (panel.status === "error") return `${ranking.title}加载失败，请重试`
-    return panel.entries.length ? `${ranking.title}已加载` : `${ranking.title}暂无排名`
+function coverSource(song: SearchSong) {
+    const url = song.al?.picUrl
+    if (!url) return undefined
+    return `${url}${url.includes("?") ? "&" : "?"}param=80y80`
 }
 
 function activate(entry: RankingEntry) {
@@ -71,160 +63,187 @@ function activate(entry: RankingEntry) {
 </script>
 
 <template>
-    <ul class="rankings" role="list" aria-label="网易云音乐排行榜" data-part="ranking-list">
-        <li v-for="ranking in SEARCH_RANKINGS" :key="ranking.key" class="ranking">
-            <AppListRow
-                :id="triggerId(ranking.key)"
-                :title="ranking.title"
-                :subtitle="ranking.description"
-                :aria-expanded="expanded.has(ranking.key)"
-                :aria-controls="`${triggerId(ranking.key)}-panel`"
-                class="ranking-trigger"
-                @click="toggle(ranking)"
-            >
-                <template #leading>
-                    <ChevronRight :size="16" class="ranking-chevron" aria-hidden="true" />
-                </template>
-            </AppListRow>
+    <div
+        class="rankings"
+        data-part="ranking-list"
+        role="region"
+        aria-label="音乐排行榜"
+        tabindex="0"
+    >
+        <section
+            v-for="ranking in SEARCH_RANKINGS"
+            :key="ranking.key"
+            :aria-labelledby="headingId(ranking.key)"
+            class="ranking"
+        >
+            <header class="ranking-header">
+                <h3 :id="headingId(ranking.key)" tabindex="-1" class="t-title3 ranking-heading">
+                    {{ ranking.title }}
+                </h3>
+                <RouterLink
+                    v-if="'playlistId' in ranking"
+                    :to="{ name: 'playlist-detail', params: { id: ranking.playlistId } }"
+                    :aria-label="`查看完整榜单：${ranking.title}`"
+                    class="ranking-full t-callout"
+                >
+                    完整榜单
+                    <ArrowRight :size="14" aria-hidden="true" />
+                </RouterLink>
+                <p class="t-callout ranking-description text-muted-foreground">
+                    {{ ranking.description }}
+                </p>
+            </header>
 
-            <p role="status" class="sr-only">{{ announce(ranking) }}</p>
-            <div
-                :id="`${triggerId(ranking.key)}-panel`"
-                :hidden="!expanded.has(ranking.key)"
-                class="ranking-panel"
-            >
-                <template v-if="expanded.has(ranking.key)">
-                    <p
-                        v-if="panels[ranking.key]?.status === 'loading'"
-                        class="ranking-message t-callout"
-                        aria-hidden="true"
-                    >
-                        正在加载…
-                    </p>
-                    <div
-                        v-else-if="panels[ranking.key]?.status === 'error'"
-                        class="ranking-message"
-                    >
-                        <span class="t-callout" aria-hidden="true">加载失败，请重试。</span>
-                        <AppButton
-                            variant="plain"
-                            size="sm"
-                            :aria-label="`重试加载${ranking.title}`"
-                            class="ranking-retry"
-                            @click="retry(ranking)"
-                        >
-                            重试
-                        </AppButton>
-                    </div>
-                    <ol
-                        v-else-if="panels[ranking.key]?.entries.length"
-                        :class="{ 'ranking-keywords': ranking.key === 'search' }"
-                        role="list"
-                        :aria-label="`${ranking.title}排名`"
-                    >
-                        <li v-for="entry in panels[ranking.key]?.entries" :key="entry.rank">
-                            <AppListRow
-                                :title="entry.title"
-                                :subtitle="entry.subtitle"
-                                :compact="!entry.song"
-                                :aria-label="`${entry.rank}，${entry.song ? '播放' : '搜索'} ${entry.title}${entry.subtitle ? `，${entry.subtitle}` : ''}`"
-                                class="ranking-entry"
-                                :class="{ 'ranking-song': entry.song }"
-                                @click="activate(entry)"
-                            >
-                                <template #leading>
-                                    <span class="ranking-index t-subhead" aria-hidden="true">
-                                        {{ entry.rank }}
-                                    </span>
-                                </template>
-                                <template #trailing>
-                                    <component
-                                        :is="entry.song ? Play : Search"
-                                        :size="14"
-                                        class="ranking-icon"
-                                        aria-hidden="true"
-                                    />
-                                </template>
-                            </AppListRow>
-                        </li>
-                    </ol>
-                    <p v-else class="ranking-message t-callout" aria-hidden="true">暂无排名</p>
-
-                    <RouterLink
-                        v-if="'playlistId' in ranking && panels[ranking.key]?.status !== 'loading'"
-                        :to="{ name: 'playlist-detail', params: { id: ranking.playlistId } }"
-                        :aria-label="`查看完整榜单：${ranking.title}`"
-                        class="ranking-full t-callout"
-                    >
-                        查看完整榜单
-                        <ArrowRight :size="14" aria-hidden="true" />
-                    </RouterLink>
-                </template>
+            <div v-if="panels[ranking.key]?.status === 'error'" class="ranking-message">
+                <span class="t-callout" role="status">加载失败，请重试。</span>
+                <AppButton
+                    variant="plain"
+                    size="sm"
+                    :aria-label="`重试加载${ranking.title}`"
+                    class="ranking-retry"
+                    @click="retry(ranking)"
+                >
+                    重试
+                </AppButton>
             </div>
-        </li>
-    </ul>
+            <p
+                v-else-if="panels[ranking.key]?.status !== 'ready'"
+                class="ranking-message t-callout"
+                role="status"
+            >
+                正在加载…
+            </p>
+            <ol
+                v-else-if="panels[ranking.key]?.entries.length"
+                role="list"
+                :aria-label="`${ranking.title}排名`"
+            >
+                <li v-for="entry in panels[ranking.key]?.entries" :key="entry.rank">
+                    <AppListRow
+                        :title="entry.title"
+                        :subtitle="entry.subtitle"
+                        :aria-label="`第 ${entry.rank} 名，${entry.song ? '播放' : '搜索'} ${entry.title}，${entry.subtitle}`"
+                        class="ranking-entry"
+                        @click="activate(entry)"
+                    >
+                        <template #leading>
+                            <span
+                                class="ranking-index t-headline"
+                                :data-rank="entry.rank"
+                                aria-hidden="true"
+                            >
+                                {{ entry.rank }}
+                            </span>
+                            <AppCover
+                                v-if="entry.song"
+                                :src="coverSource(entry.song)"
+                                rounded="sm"
+                                :icon-size="16"
+                                class="ranking-cover"
+                            />
+                        </template>
+                        <template #trailing>
+                            <component
+                                :is="entry.song ? Play : Search"
+                                :size="14"
+                                class="ranking-icon"
+                                aria-hidden="true"
+                            />
+                        </template>
+                    </AppListRow>
+                </li>
+            </ol>
+            <p v-else class="ranking-message t-callout" role="status">暂无排名</p>
+        </section>
+    </div>
 </template>
 
 <style scoped>
 .rankings {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(10rem, 1fr));
+    align-items: start;
+    gap: 0.5rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+}
+
+.rankings:focus-visible {
+    outline-offset: -2px;
+}
+
+.ranking {
+    min-width: 0;
     padding: 4px;
     border: 1px solid var(--sep);
     border-radius: var(--radius-lg);
     background: var(--surface);
+    container-type: inline-size;
 }
 
-.ranking + .ranking {
-    border-top: 1px solid var(--sep);
+.ranking-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 4px;
+    padding: 4px 8px 4px;
 }
 
-.ranking-trigger,
+.ranking-heading {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+}
+
+.ranking-description {
+    grid-column: 1 / -1;
+}
+
 .ranking-entry {
+    min-height: 48px;
     height: auto;
-    padding-block: 8px;
+    gap: 8px;
+    padding: 6px 8px;
     cursor: pointer;
 }
 
-.ranking-trigger {
-    min-height: 52px;
+.ranking-index {
+    display: grid;
+    flex: 0 0 24px;
+    min-height: 24px;
+    place-items: center;
+    border-radius: var(--radius-xs);
+    color: var(--rank-color, var(--fg-2));
+    font-variant-numeric: tabular-nums;
 }
 
-.ranking-chevron,
+.ranking-index[data-rank="1"] {
+    --rank-color: var(--rank-first);
+}
+
+.ranking-index[data-rank="2"] {
+    --rank-color: var(--rank-second);
+}
+
+.ranking-index[data-rank="3"] {
+    --rank-color: var(--rank-third);
+}
+
+.ranking-index:is([data-rank="1"], [data-rank="2"], [data-rank="3"]) {
+    background: color-mix(in oklab, var(--rank-color) 12%, var(--surface));
+}
+
+.ranking-cover {
+    width: 36px;
+    height: 36px;
+    flex: none;
+}
+
 .ranking-icon {
     flex: none;
     color: var(--fg-2);
-}
-
-.ranking-chevron {
-    transition: transform var(--dur-2) var(--ease-out);
-}
-
-.ranking-trigger[aria-expanded="true"] .ranking-chevron {
-    transform: rotate(90deg);
-}
-
-.ranking-panel {
-    padding: 0 8px 8px 20px;
-}
-
-.ranking-keywords {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-    gap: 0 8px;
-}
-
-.ranking-entry {
-    min-height: 36px;
-}
-
-.ranking-song {
-    min-height: 44px;
-}
-
-.ranking-index {
-    flex: 0 0 2ch;
-    color: var(--fg-2);
-    font-variant-numeric: tabular-nums;
-    text-align: end;
 }
 
 .ranking-message,
@@ -233,13 +252,17 @@ function activate(entry: RankingEntry) {
     min-height: 32px;
     align-items: center;
     gap: 8px;
-    padding: 4px 12px;
+    padding: 4px 8px;
     color: var(--fg-2);
 }
 
 .ranking-full {
     display: inline-flex;
+    grid-column: 2;
+    gap: 4px;
+    padding-inline: 4px;
     border-radius: var(--radius-sm);
+    white-space: nowrap;
 }
 
 .ranking-full:hover {
@@ -248,21 +271,40 @@ function activate(entry: RankingEntry) {
 }
 
 /* 键盘滚动到榜单控件时，为吸顶搜索栏留出空间。 */
-.ranking-trigger,
+.ranking-heading,
 .ranking-entry,
 .ranking-full,
 .ranking-retry {
     scroll-margin-block-start: 56px;
 }
 
-.ranking-trigger:focus-visible,
 .ranking-entry:focus-visible,
 .ranking-full:focus-visible {
     outline-offset: -2px;
 }
 
+@container (width < 11.5rem) {
+    .ranking-entry {
+        gap: 6px;
+        padding-inline: 6px;
+    }
+
+    .ranking-index {
+        flex-basis: 20px;
+    }
+
+    .ranking-cover {
+        width: 28px;
+        height: 28px;
+    }
+
+    .ranking-icon {
+        display: none;
+    }
+}
+
 @media (pointer: coarse) {
-    .ranking-entry,
+    .ranking-heading,
     .ranking-full,
     .ranking-retry {
         min-height: 44px;

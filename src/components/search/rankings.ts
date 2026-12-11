@@ -13,17 +13,17 @@ export type RankingKey = Ranking["key"]
 export interface RankingEntry {
     rank: number
     title: string
-    subtitle?: string
+    subtitle: string
     song?: SearchSong
 }
 
 interface HotSearchPayload {
     code: number
-    data?: { searchWord?: string }[]
+    data?: { searchWord?: string; content?: string }[]
     result?: { hots?: { first?: string }[] }
 }
 
-const SONG_PREVIEW_SIZE = 8
+const RANKING_PREVIEW_SIZE = 15
 const CACHE_TTL = 10 * 60_000
 // 这里只缓存公开预览，不能把截取的前几首写进完整歌单缓存。
 const cache = new Map<RankingKey, { entries: RankingEntry[]; expiresAt: number }>()
@@ -44,23 +44,28 @@ async function fetchRanking(ranking: Ranking): Promise<RankingEntry[]> {
         ) {
             throw new Error("无法读取榜单歌曲")
         }
-        return res.playlist.tracks.slice(0, SONG_PREVIEW_SIZE).flatMap((song, index) => {
+        return res.playlist.tracks.slice(0, RANKING_PREVIEW_SIZE).flatMap((song, index) => {
             if (!Number.isSafeInteger(song?.id) || !song.name) return []
-            const subtitle = song.ar?.map((artist) => artist.name).join(" / ") || undefined
+            const subtitle =
+                song.ar
+                    ?.map((artist) => artist.name)
+                    .filter(Boolean)
+                    .join(" / ") || "未知歌手"
             return [{ rank: index + 1, title: song.name, subtitle, song }]
         })
     }
 
-    // /search/hot/detail 使用 data.searchWord，旧版远端接口可能仍返回 result.hots。
+    // 热搜项是关键词而非歌曲；使用接口原本提供的描述，不推断歌手或专辑。
     const res: HotSearchPayload = await ncmSearchHot()
     if (res?.code !== 200) throw new Error("无法读取热搜词")
     const terms = Array.isArray(res.data)
-        ? res.data.map((item) => item?.searchWord)
-        : res.result?.hots?.map((item) => item?.first)
+        ? res.data.map((item) => ({ word: item?.searchWord, content: item?.content }))
+        : res.result?.hots?.map((item) => ({ word: item?.first, content: undefined }))
     if (!terms) throw new Error("无法读取热搜词")
-    return terms.flatMap((term, index) => {
-        const title = typeof term === "string" ? term.trim() : ""
-        return title ? [{ rank: index + 1, title }] : []
+    return terms.slice(0, RANKING_PREVIEW_SIZE).flatMap(({ word, content }, index) => {
+        const title = typeof word === "string" ? word.trim() : ""
+        const subtitle = (typeof content === "string" && content.trim()) || "热搜关键词"
+        return title ? [{ rank: index + 1, title, subtitle }] : []
     })
 }
 
