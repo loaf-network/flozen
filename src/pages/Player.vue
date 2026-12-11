@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, nextTick, watch, onMounted, onUnmounted } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Music } from "@lucide/vue"
-import { player, seek, toggle } from "@/lib/player"
+import { player, seek, seekRelative, toggle } from "@/lib/player"
 import { loadConfig } from "@/lib/store"
 import PlayerControls from "@/components/player/PlayerControls.vue"
+import { useVisualMotion } from "@/components/player/visualMotion"
 
-const fluidBg = ref(true)
-
+const motion = useVisualMotion()
+const fluidBg = ref(false)
+const fluidVisible = computed(() => fluidBg.value && motion.value)
 const lyricsEl = ref<HTMLDivElement>()
-const userScrolling = ref(false)
-const hovering = ref(false)
+let userScrolling = false
 const blobColors = ref([
     "rgba(30,20,20,0.55)",
     "rgba(20,20,30,0.45)",
@@ -22,63 +23,69 @@ const allLines = computed(() => player.lyrics)
 const currentIdx = computed(() => player.currentLyricIndex)
 
 function autoScroll(smooth = true) {
-    if (userScrolling.value || !lyricsEl.value) return
-    nextTick(() => {
-        const container = lyricsEl.value
-        const el = container?.querySelector<HTMLElement>(".l--active")
-        if (!container || !el) return
-        // 不用 scrollIntoView：它会连带滚动外层页面
-        const top = el.offsetTop - container.clientHeight / 2 + el.offsetHeight / 2
-        container.scrollTo({ top, behavior: smooth ? "smooth" : "auto" })
-    })
+    if (userScrolling || document.hidden) return
+    const container = lyricsEl.value
+    if (!container || container.querySelector(":focus-visible")) return
+    const line = container.querySelector<HTMLElement>(".l--active")
+    if (!line) return
+    // 只移动歌词滚动区，避免连带滚动页面和标题栏。
+    const top = line.offsetTop - (container.clientHeight - line.offsetHeight) / 2
+    container.scrollTo({ top, behavior: smooth && motion.value ? "smooth" : "instant" })
 }
 
 function onKeydown(e: KeyboardEvent) {
-    const target = e.target as HTMLElement
-    if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+    if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return
+    if (
+        e.target instanceof Element &&
+        e.target.closest(
+            "input, textarea, select, button, a, [contenteditable], [role=slider], [role=dialog]",
+        )
+    )
         return
     if (e.code === "Space") {
         e.preventDefault()
-        toggle()
-    } else if (e.code === "ArrowLeft") {
+        if (!e.repeat) void toggle()
+    } else if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
         e.preventDefault()
-        seek(Math.max(0, player.currentTime - 5))
-    } else if (e.code === "ArrowRight") {
-        e.preventDefault()
-        seek(Math.min(player.duration, player.currentTime + 5))
+        seekRelative(e.code === "ArrowLeft" ? -5 : 5)
     }
 }
 
 onMounted(() => {
-    loadConfig().then((cfg) => {
-        fluidBg.value = cfg.fluidBg
-    })
-    // 进入播放页先把当前歌词瞬时居中
+    void loadConfig()
+        .then((cfg) => (fluidBg.value = cfg.fluidBg))
+        .catch(() => (fluidBg.value = true))
     autoScroll(false)
     window.addEventListener("keydown", onKeydown)
 })
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
     window.removeEventListener("keydown", onKeydown)
+    if (returnTimer !== null) clearTimeout(returnTimer)
 })
 
-watch(currentIdx, () => autoScroll())
-watch(allLines, () => nextTick(() => autoScroll()))
+watch([currentIdx, allLines], () => autoScroll(), { flush: "post" })
+watch(motion, () => autoScroll(false), { flush: "post" })
 
-function onScroll() {
-    userScrolling.value = true
-    if (returnTimer) clearTimeout(returnTimer)
+// 只监听用户意图：自动滚动产生的 scroll 事件不会抢占后续歌词跟随。
+function onScrollIntent() {
+    if (!allLines.value.length) return
+    userScrolling = true
+    if (returnTimer !== null) clearTimeout(returnTimer)
     returnTimer = setTimeout(() => {
-        userScrolling.value = false
+        returnTimer = null
+        userScrolling = false
         autoScroll()
     }, 2000)
 }
 
-function onClickLine(index: number) {
-    if (returnTimer) clearTimeout(returnTimer)
-    seek(player.lyrics[index]?.time ?? 0)
-    userScrolling.value = false
-    autoScroll()
+function onClickLine(time: number) {
+    if (returnTimer !== null) clearTimeout(returnTimer)
+    returnTimer = null
+    userScrolling = false
+    const previous = currentIdx.value
+    seek(time)
+    if (currentIdx.value === previous) autoScroll()
 }
 
 // ── 取色：四象限采样用于液体流动色团 ──
@@ -120,14 +127,17 @@ function extractColors(url: string) {
             )
         }
         blobColors.value = colors
+        sampledCover = url
     }
     img.src = url + "?param=20y20"
+    return () => (img.onload = null)
 }
 
+let sampledCover: string | undefined
 watch(
-    () => player.currentSong?.al?.picUrl,
-    (url) => {
-        if (url) extractColors(url)
+    [() => player.currentSong?.al?.picUrl, fluidVisible],
+    ([url, visible], _, onCleanup) => {
+        if (url && visible && url !== sampledCover) onCleanup(extractColors(url))
     },
     { immediate: true },
 )
@@ -147,7 +157,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
                     : undefined,
             }"
         />
-        <div v-if="fluidBg" class="fluid" :class="{ 'fluid--paused': !player.playing }">
+        <div v-if="fluidVisible" class="fluid" :class="{ 'fluid--paused': !player.playing }">
             <div
                 v-for="(c, i) in blobColors"
                 :key="i"
@@ -162,6 +172,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
             <div v-if="player.currentSong?.al?.picUrl" class="cover">
                 <img
                     :src="`${player.currentSong.al.picUrl}?param=600y600`"
+                    alt=""
                     referrerpolicy="no-referrer"
                 />
             </div>
@@ -174,7 +185,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
                 <p v-if="album" class="album">{{ album }}</p>
             </div>
             <div v-else class="info">
-                <p class="name name--empty">未在播放</p>
+                <p class="name">未在播放</p>
                 <p class="artist">从搜索或歌单挑一首歌开始吧</p>
             </div>
             <div class="ctrl">
@@ -183,34 +194,39 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         </div>
 
         <!-- 右列 -->
-        <div
-            class="right"
-            @scroll="onScroll"
-            @mouseenter="hovering = true"
-            @mouseleave="hovering = false"
-        >
-            <div ref="lyricsEl" class="lyrics">
+        <section class="right" aria-label="歌词">
+            <div v-if="!allLines.length" class="empty">
+                {{ player.loading ? "正在获取歌词…" : "暂无歌词" }}
+            </div>
+            <div
+                v-else
+                ref="lyricsEl"
+                class="lyrics"
+                @wheel.passive="onScrollIntent"
+                @touchmove.passive="onScrollIntent"
+                @pointerdown.self="onScrollIntent"
+                @keydown="
+                    ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(
+                        $event.key,
+                    ) && onScrollIntent()
+                "
+            >
                 <div class="spacer" />
-                <div v-if="!allLines.length" class="empty">
-                    {{ player.currentSong ? "正在获取歌词中..." : "暂无歌词" }}
-                </div>
-                <p
-                    v-for="(l, i) in allLines"
+                <button
+                    v-for="(line, i) in allLines"
                     :key="i"
-                    :class="['line', !userScrolling && i === currentIdx && 'l--active']"
-                    :style="{
-                        filter:
-                            hovering || (!userScrolling && i === currentIdx)
-                                ? 'blur(0)'
-                                : 'blur(5px)',
-                    }"
-                    @click.stop="onClickLine(i)"
+                    type="button"
+                    class="line"
+                    :class="{ 'l--active': i === currentIdx }"
+                    :aria-current="i === currentIdx ? 'true' : undefined"
+                    @focus="onScrollIntent"
+                    @click="onClickLine(line.time)"
                 >
-                    {{ l.text }}
-                </p>
+                    {{ line.text }}
+                </button>
                 <div class="spacer" />
             </div>
-        </div>
+        </section>
     </div>
 </template>
 
@@ -220,12 +236,13 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     inset: calc(-1 * var(--titlebar-h)) 0 0 0;
     z-index: 300;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
     min-width: 0;
     padding-top: var(--titlebar-h);
-    background: #000;
+    background: var(--media-bg);
+    color: var(--media-fg);
 }
 
 /* ── 背景 ── */
@@ -363,23 +380,21 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: clamp(12px, 2vh, 24px);
-    padding: clamp(12px, 3vh, 24px) clamp(8px, 2vw, 16px) clamp(12px, 3vh, 24px)
-        clamp(12px, 2vw, 28px);
+    gap: clamp(8px, 2vh, 24px);
+    padding: clamp(8px, 3vh, 24px) clamp(12px, 3vw, 32px);
     grid-row: 1;
     grid-column: 1;
     min-width: 0;
-    overflow: hidden;
+    overflow-y: auto;
+    justify-content: safe center;
 }
 .cover {
-    width: clamp(200px, 40vw, 420px);
+    width: min(100%, 420px, max(100px, calc(100vh - var(--titlebar-h) - 200px)));
     aspect-ratio: 1;
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
     overflow: hidden;
     flex-shrink: 0;
-    box-shadow:
-        0 8px 40px rgba(0, 0, 0, 0.5),
-        0 0 0 1px rgba(255, 255, 255, 0.05);
+    box-shadow: var(--shadow-2);
 }
 .cover img {
     width: 100%;
@@ -391,11 +406,8 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     display: flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
-    color: rgba(255, 255, 255, 0.18);
-}
-.name--empty {
-    color: rgba(255, 255, 255, 0.6);
+    background: var(--media-hover);
+    color: var(--media-fg-2);
 }
 .info {
     display: flex;
@@ -407,93 +419,89 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 .name {
     font-size: clamp(18px, 2.8vw, 28px);
     font-weight: 700;
-    color: #fff;
+    color: var(--media-fg);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 100%;
 }
+.artist,
+.album {
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--media-fg-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .artist {
     font-size: 15px;
-    color: rgba(255, 255, 255, 0.45);
 }
 .album {
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.22);
 }
 .ctrl {
     width: 100%;
     max-width: 440px;
 }
 
-/* ── 右列 ── */
+/* ── 右列：字号、行高和间距在逐行高亮时保持稳定 ── */
 .right {
     position: relative;
     z-index: 10;
     grid-row: 1;
     grid-column: 2;
+    min-width: 0;
     overflow: hidden;
-    -webkit-mask-image: linear-gradient(
-        0deg,
-        rgba(0, 0, 0, 0) 0%,
-        rgba(0, 0, 0, 1) 6%,
-        rgba(0, 0, 0, 1) 94%,
-        rgba(0, 0, 0, 0) 100%
-    );
 }
 .lyrics {
     position: relative;
     height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding-left: clamp(12px, 2vw, 24px);
-    padding-right: clamp(12px, 2vw, 32px);
+    overflow: hidden auto;
+    padding-inline: clamp(12px, 2.5vw, 32px);
+    overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+    scrollbar-color: var(--media-rail) transparent;
 }
 .spacer {
-    height: 40vh;
-    flex-shrink: 0;
+    height: 50%;
 }
 .line {
-    font-size: clamp(18px, 2.6vw, 26px);
-    color: rgba(255, 255, 255, 0.42);
-    line-height: 1.55;
-    padding: 12px 0;
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    border-inline-start: 2px solid transparent;
+    border-radius: var(--radius-md);
+    color: var(--media-fg-2);
+    font-size: clamp(16px, 2.5vw, 25px);
+    font-weight: 600;
+    line-height: 1.5;
+    text-align: start;
+    overflow-wrap: anywhere;
     cursor: pointer;
-    transition:
-        filter 0.5s ease,
-        color 0.3s ease,
-        font-size 0.3s ease;
-    white-space: normal;
-    word-break: break-all;
-    overflow-wrap: break-word;
 }
-.line:hover {
-    color: rgba(255, 255, 255, 0.7);
+.line:hover,
+.l--active {
+    background: var(--media-hover);
+    color: var(--media-fg);
 }
 .l--active {
-    font-size: clamp(26px, 3.8vw, 38px);
-    font-weight: 700;
-    color: #fff;
-    padding: 16px 0;
+    border-inline-start-color: var(--media-fg);
+}
+.line:focus-visible {
+    outline-color: var(--media-fg);
+    outline-offset: -2px;
 }
 .empty {
-    color: rgba(255, 255, 255, 0.12);
-    font-size: 14px;
-    text-align: center;
-    margin-top: 80px;
+    display: grid;
+    height: 100%;
+    place-items: center;
+    color: var(--media-fg-2);
+    font-size: 13px;
 }
 
-/* 矮窗口（默认 800x600）：收紧封面与间距，避免与标题栏/控件挤压 */
 @media (max-height: 720px) {
-    .left {
-        gap: 10px;
-        padding-top: 8px;
-        padding-bottom: 10px;
-    }
     .cover {
-        width: clamp(150px, 30vw, 268px);
+        width: min(100%, 30vw, 268px, max(88px, calc(100vh - var(--titlebar-h) - 185px)));
     }
     .name {
         font-size: clamp(16px, 2.2vw, 22px);
@@ -501,11 +509,21 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     .artist {
         font-size: 13px;
     }
-    .line {
-        padding: 8px 0;
+}
+
+@media (max-width: 559px) {
+    .root {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, auto) minmax(80px, 1fr);
     }
-    .l--active {
-        padding: 10px 0;
+    .left {
+        max-height: 66vh;
+    }
+    .cover {
+        width: min(32vw, 22vh, 160px);
+    }
+    .right {
+        grid-area: 2 / 1;
     }
 }
 </style>

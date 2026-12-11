@@ -1,15 +1,9 @@
 import { invoke } from "@tauri-apps/api/core"
 
-let platform: string | null = null
+let platform: Promise<string> | undefined
 
-async function getPlatform(): Promise<string> {
-    if (platform) return platform
-    try {
-        platform = await invoke<string>("get_platform")
-    } catch {
-        platform = "web"
-    }
-    return platform
+function getPlatform(): Promise<string> {
+    return (platform ??= invoke<string>("get_platform").catch(() => "web"))
 }
 
 function isMobile(p: string) {
@@ -73,15 +67,17 @@ export async function updateMedia(info: {
                     ? [{ src: info.artworkUrl, sizes: "300x300", type: "image/jpeg" }]
                     : [],
             })
-            lastDuration = info.duration ?? 0
+        }
+        if (info.duration !== undefined) {
+            lastDuration = Number.isFinite(info.duration) ? Math.max(0, info.duration) : 0
         }
         if (info.isPlaying !== undefined) {
             ms.playbackState = info.isPlaying ? "playing" : "paused"
         }
-        if (info.position !== undefined && lastDuration > 0) {
+        if (info.position !== undefined && Number.isFinite(info.position) && lastDuration > 0) {
             ms.setPositionState({
                 duration: lastDuration,
-                position: Math.min(info.position, lastDuration),
+                position: Math.min(Math.max(0, info.position), lastDuration),
                 playbackRate: 1,
             })
         }
@@ -105,6 +101,7 @@ export async function clearMedia() {
         navigator.mediaSession.metadata = null
         navigator.mediaSession.playbackState = "none"
         lastDuration = 0
+        navigator.mediaSession.setPositionState()
     } catch {
         /* ignore */
     }

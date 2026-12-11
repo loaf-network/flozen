@@ -12,28 +12,45 @@ const route = useRoute()
 const onSplash = computed(() => route.name === "splash")
 const onPlayer = computed(() => route.name === "player")
 const palette = ref(false)
+let paletteTrigger: HTMLElement | null = null
 
-/** 根级路由切换方向：进入播放页 player，退出播放页 player-back，其余 page */
-type TransitionName = "page" | "player" | "player-back"
-const transitionName = ref<TransitionName>("page")
-let previousRouteName = route.name
+function openPalette() {
+    const active = document.activeElement
+    paletteTrigger = active instanceof HTMLElement ? active : null
+    palette.value = true
+}
 
+const transitionName = ref<"page" | "show-player" | "hide-player">("page")
 watch(
-    () => route.name,
-    () => {
-        const enteringPlayer = route.name === "player" && previousRouteName !== "player"
-        const leavingPlayer = previousRouteName === "player" && route.name !== "player"
-        transitionName.value = enteringPlayer ? "player" : leavingPlayer ? "player-back" : "page"
-        previousRouteName = route.name
+    () => route.matched[0],
+    (current, previous) => {
+        transitionName.value =
+            current?.name === "player"
+                ? "show-player"
+                : previous?.name === "player"
+                  ? "hide-player"
+                  : "page"
     },
+    { flush: "sync" },
 )
+
+function makeLeavingPageInert(el: Element) {
+    el.setAttribute("inert", "")
+}
 
 installCustomizeApi()
 
 function onKeydown(e: KeyboardEvent) {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    if (
+        !onSplash.value &&
+        !e.repeat &&
+        !e.isComposing &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "k"
+    ) {
         e.preventDefault()
-        palette.value = !palette.value
+        if (palette.value) palette.value = false
+        else openPalette()
     }
 }
 
@@ -42,32 +59,34 @@ applyTheme(getThemeSync())
 watchSystemTheme()
 
 onMounted(async () => {
-    // 再用 Tauri Store 的权威值纠正（Store 是主题的唯一数据源）
-    applyTheme(await loadTheme())
-    // 外观（强调色/玻璃/动效/密度）+ 用户自定义 CSS/JS
-    applyCustomization(await loadAppearance())
     window.addEventListener("keydown", onKeydown)
+    try {
+        applyTheme(await loadTheme())
+        applyCustomization(await loadAppearance())
+    } catch {
+        // 无 Tauri Store 的浏览器保留首帧外观及快捷键。
+    }
 })
 
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 </script>
 
 <template>
-    <div class="app-root">
+    <div class="app-root" :inert="palette || undefined">
         <!-- 固定高度的标题栏槽位：播放页的 overlay 标题栏也保留占位，避免 app-body 高度突变 -->
         <div v-if="!onSplash" class="titlebar-slot">
-            <TitleBar :overlay="onPlayer" @search="palette = true" />
+            <TitleBar :overlay="onPlayer" @search="openPalette" />
         </div>
         <div class="app-body">
             <RouterView v-slot="{ Component }">
-                <Transition :name="transitionName">
+                <Transition :name="transitionName" @before-leave="makeLeavingPageInert">
                     <component :is="Component" />
                 </Transition>
             </RouterView>
         </div>
     </div>
 
-    <CommandPalette v-if="!onSplash" v-model="palette" />
+    <CommandPalette v-if="!onSplash" v-model="palette" :return-focus="paletteTrigger" />
     <Toaster position="bottom-center" :duration="2400" :visible-toasts="3" />
 </template>
 

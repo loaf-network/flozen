@@ -22,6 +22,7 @@ import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
 import AppSheet from "@/components/kit/AppSheet.vue"
+import PlayerProgress from "./PlayerProgress.vue"
 import PlayerSlider from "./PlayerSlider.vue"
 import PlayQueuePanel from "./PlayQueuePanel.vue"
 import AddToPlaylistDialog from "./AddToPlaylistDialog.vue"
@@ -30,12 +31,10 @@ import {
     toggle,
     next,
     prev,
-    seek,
     setVolume,
     setQuality,
     toggleShuffle,
     toggleRepeat,
-    formatTime,
     QUALITY_OPTIONS,
     qualityIndex,
     type QualityOption,
@@ -59,30 +58,6 @@ const currentQuality = computed(
 
 function qualityAllowed(opt: QualityOption) {
     return !opt.vip || VIP_RANK[vipLevel.value] >= VIP_RANK[opt.vip]
-}
-
-// ── 进度：拖动时本地预览，松手后才真正 seek，避免高频写 audio ──
-const progressPreview = ref<number | null>(null)
-const duration = computed(() =>
-    Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0,
-)
-const progressRatio = computed({
-    get() {
-        if (progressPreview.value !== null) return progressPreview.value
-        if (!duration.value) return 0
-        return Math.min(1, Math.max(0, player.currentTime / duration.value))
-    },
-    set(v: number) {
-        progressPreview.value = v
-    },
-})
-const displayTime = computed(() =>
-    progressPreview.value !== null ? progressPreview.value * duration.value : player.currentTime,
-)
-
-function onProgressCommit(v: number) {
-    if (duration.value > 0) seek(v * duration.value)
-    progressPreview.value = null
 }
 
 // ── 音量 ──
@@ -166,24 +141,7 @@ function pickQuality(value: QualityOption["value"]) {
 
 <template>
     <div class="controls flex w-full flex-col gap-3">
-        <!-- 进度 -->
-        <div class="flex items-center gap-2.5">
-            <span class="t-caption min-w-10 shrink-0 text-right tabular-nums text-white/40">
-                {{ formatTime(displayTime) }}
-            </span>
-            <PlayerSlider
-                v-model="progressRatio"
-                class="min-w-0 flex-1"
-                label="播放进度"
-                :value-text="`${formatTime(displayTime)} / ${formatTime(duration)}`"
-                :step="0.005"
-                :disabled="!player.currentSong || duration <= 0"
-                @commit="onProgressCommit"
-            />
-            <span class="t-caption min-w-10 shrink-0 tabular-nums text-white/40">
-                {{ formatTime(duration) }}
-            </span>
-        </div>
+        <PlayerProgress />
 
         <!-- 传输控制 -->
         <div class="flex items-center justify-center gap-1">
@@ -191,11 +149,8 @@ function pickQuality(value: QualityOption["value"]) {
                 <AppIconButton
                     :label="player.shuffle ? '关闭随机播放' : '开启随机播放'"
                     :active="player.shuffle"
-                    :class="
-                        player.shuffle
-                            ? 'text-primary!'
-                            : 'text-white/60! hover:bg-white/10! hover:text-white!'
-                    "
+                    class="media-button"
+                    :aria-pressed="player.shuffle"
                     @click="toggleShuffle"
                 >
                     <Shuffle :size="16" />
@@ -203,12 +158,7 @@ function pickQuality(value: QualityOption["value"]) {
             </AppTooltip>
 
             <AppTooltip content="上一首">
-                <AppIconButton
-                    label="上一首"
-                    size="lg"
-                    class="text-white/75! hover:bg-white/10! hover:text-white!"
-                    @click="prev"
-                >
+                <AppIconButton label="上一首" size="lg" class="media-button" @click="prev">
                     <SkipBack :size="18" fill="currentColor" />
                 </AppIconButton>
             </AppTooltip>
@@ -216,7 +166,7 @@ function pickQuality(value: QualityOption["value"]) {
             <AppTooltip :content="player.playing ? '暂停' : '播放'">
                 <AppIconButton
                     :label="player.playing ? '暂停' : '播放'"
-                    class="play-btn mx-0.5 h-9! w-9! rounded-full! bg-white! text-black! hover:bg-white! hover:text-black!"
+                    class="play-btn mx-0.5"
                     @click="toggle"
                 >
                     <Pause v-if="player.playing" :size="17" fill="currentColor" />
@@ -225,12 +175,7 @@ function pickQuality(value: QualityOption["value"]) {
             </AppTooltip>
 
             <AppTooltip content="下一首">
-                <AppIconButton
-                    label="下一首"
-                    size="lg"
-                    class="text-white/75! hover:bg-white/10! hover:text-white!"
-                    @click="next"
-                >
+                <AppIconButton label="下一首" size="lg" class="media-button" @click="next">
                     <SkipForward :size="18" fill="currentColor" />
                 </AppIconButton>
             </AppTooltip>
@@ -239,11 +184,8 @@ function pickQuality(value: QualityOption["value"]) {
                 <AppIconButton
                     :label="`循环模式：${repeatLabel}`"
                     :active="player.repeatMode !== 'none'"
-                    :class="
-                        player.repeatMode !== 'none'
-                            ? 'text-primary!'
-                            : 'text-white/60! hover:bg-white/10! hover:text-white!'
-                    "
+                    class="media-button"
+                    :aria-pressed="player.repeatMode !== 'none'"
                     @click="toggleRepeat"
                 >
                     <Repeat1 v-if="player.repeatMode === 'one'" :size="16" />
@@ -253,7 +195,7 @@ function pickQuality(value: QualityOption["value"]) {
         </div>
 
         <!-- 工具行 -->
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-1">
                 <AppButton
                     variant="plain"
@@ -261,7 +203,7 @@ function pickQuality(value: QualityOption["value"]) {
                     aria-haspopup="dialog"
                     :aria-expanded="qualityOpen"
                     :title="`音质：${currentQuality.label} ${currentQuality.desc}`"
-                    class="h-6! rounded-full! bg-white/10! px-2.5! text-[10px]! font-medium! text-white/60! hover:bg-white/14! hover:text-white!"
+                    class="quality-button media-button"
                     @click="openQuality"
                 >
                     {{ currentQuality.label }}
@@ -270,7 +212,7 @@ function pickQuality(value: QualityOption["value"]) {
                 <AppTooltip :content="player.volume > 0 ? '静音' : '取消静音'">
                     <AppIconButton
                         :label="player.volume > 0 ? '静音' : '取消静音'"
-                        class="text-white/60! hover:bg-white/10! hover:text-white!"
+                        class="media-button"
                         @click="toggleMute"
                     >
                         <VolumeX v-if="player.volume === 0" :size="16" />
@@ -295,11 +237,8 @@ function pickQuality(value: QualityOption["value"]) {
                     <AppIconButton
                         :label="liked ? '取消喜欢' : '喜欢'"
                         :disabled="!player.currentSong"
-                        :class="
-                            liked
-                                ? 'text-primary!'
-                                : 'text-white/60! hover:bg-white/10! hover:text-white!'
-                        "
+                        class="media-button"
+                        :aria-pressed="liked"
                         @click="onLike"
                     >
                         <Heart :size="17" :fill="liked ? 'currentColor' : 'none'" />
@@ -310,7 +249,7 @@ function pickQuality(value: QualityOption["value"]) {
                     <AppIconButton
                         label="加入歌单"
                         :disabled="!player.currentSong"
-                        class="text-white/60! hover:bg-white/10! hover:text-white!"
+                        class="media-button"
                         @click="playlistOpen = true"
                     >
                         <ListPlus :size="17" />
@@ -321,11 +260,9 @@ function pickQuality(value: QualityOption["value"]) {
                     <AppIconButton
                         label="播放队列"
                         :active="queueOpen"
-                        :class="
-                            queueOpen
-                                ? 'text-primary!'
-                                : 'text-white/60! hover:bg-white/10! hover:text-white!'
-                        "
+                        aria-haspopup="dialog"
+                        :aria-expanded="queueOpen"
+                        class="media-button"
                         @click="queueOpen = !queueOpen"
                     >
                         <ListMusic :size="17" />
@@ -389,13 +326,34 @@ function pickQuality(value: QualityOption["value"]) {
 </template>
 
 <style scoped>
-.controls :deep(.press) {
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+.media-button {
+    color: var(--media-fg-2);
 }
-
+.media-button:hover:not(:disabled),
+.media-button[aria-pressed="true"] {
+    background: var(--media-hover);
+    color: var(--media-fg);
+}
+.media-button:focus-visible,
+.play-btn:focus-visible {
+    outline-color: var(--media-fg);
+}
+.quality-button {
+    min-height: 24px;
+    border-radius: 999px;
+    background: var(--media-hover);
+    font-size: 12px;
+}
 .play-btn {
-    box-shadow:
-        0 1px 1px rgba(0, 0, 0, 0.12),
-        0 6px 18px rgba(0, 0, 0, 0.28);
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--media-fg);
+    color: var(--media-bg);
+    box-shadow: var(--shadow-1);
+}
+.play-btn:hover:not(:disabled) {
+    background: var(--media-fg-2);
+    color: var(--media-bg);
 }
 </style>

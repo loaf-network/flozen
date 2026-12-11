@@ -16,6 +16,7 @@ import { initMedia, updateMedia, clearMedia } from "./smtc"
 import {
     loadPlayerSnapshot,
     savePlayerSnapshot,
+    savePlaybackPosition,
     loadHistory,
     saveHistory,
     type PlayerSnapshot,
@@ -34,8 +35,8 @@ function syncMediaMetadata(song: SearchSong) {
         album: song.al?.name,
         artworkUrl: song.al?.picUrl ? `${song.al.picUrl}?param=300y300` : undefined,
         duration: song.dt / 1000,
-        position: 0,
-        isPlaying: true,
+        position: player.currentTime,
+        isPlaying: !audio.paused,
         shuffle: player.shuffle,
         repeatMode: player.repeatMode,
     })
@@ -89,235 +90,167 @@ export const player = reactive<PlayerState>({
     loading: false,
 })
 
-// ── 实时音频频谱（顶部音乐胶囊电平条） ──
-// 用 captureStream() 把 <audio> 的输出“旁路”复制一份给 AnalyserNode：
-// - Chromium/WebView2 对跨域媒体调用 captureStream() 会抛 SecurityError，必须让媒体以
-//   CORS 模式加载（网易云 CDN 返回 Access-Control-Allow-Origin: *）。这里在换源时先带
-//   crossOrigin="anonymous"；极少数不支持 CORS 的源由 error 监听器自动去掉 crossOrigin
-//   重载同一地址，保证任何情况下都不会没声音（代价是这类源没有频谱）。
-// - 不把元素输出改接到 Web Audio 图；captureStream 的画面旁路后经 0 增益 sink 拉取，
-//   不会与元素自身输出叠加成回声。
-// - 仅当 captureStream 不可用时才回退 createMediaElementSource，且只允许同源 / blob /
-//   data 媒体进入该回退：跨域媒体经 MediaElementSource 会被静音，宁可没有频谱也不能没声音。
-// - AudioContext / AnalyserNode / Uint8Array 全局惰性单例，多个 AppEqualizer 共用；
-//   换源时重建（captureStream 的 MediaStreamTrack 会随 audio.src 改变而结束）。
-
-type CaptureStreamAudio = HTMLAudioElement & {
+// 频谱只旁路采样 captureStream；绝不把 <audio> 接到可关闭的 Web Audio 输出图里。
+// 不支持捕获、跨域受限或没有可见订阅者时，原始音频照常播放。
+const capture = audio as HTMLAudioElement & {
     captureStream?: () => MediaStream
     mozCaptureStream?: () => MediaStream
     webkitCaptureStream?: () => MediaStream
 }
+const captureStream =
+    capture.captureStream ?? capture.mozCaptureStream ?? capture.webkitCaptureStream
+const AudioContextCtor =
+    typeof AudioContext !== "undefined"
+        ? AudioContext
+        : (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+const LEVELS_INTERVAL = 50
 
-let audioCtx: AudioContext | null = null
-let analyserNode: AnalyserNode | null = null
-let analyserSource: AudioNode | null = null
-let analyserData: Uint8Array | null = null
-let analyserFailed = false
-let lastAnalyserAttempt = 0
-let lastResumeAttempt = 0
-
-// 当前 audio.src（规范化后的绝对地址）与 CORS 降级标记；每次换源重置
+type LevelListener = (levels: readonly number[] | null) => void
+interface Spectrum {
+    ctx: AudioContext
+    stream: MediaStream
+    analyser: AnalyserNode
+    data: Uint8Array
+    bands: Map<number, { start: number; end: number; gain: number }[]>
+    levels: Map<number, number[]>
+}
+const levelListeners = new Set<{ count: number; notify: LevelListener }>()
+let spectrum: Spectrum | null = null
+let spectrumTimer: ReturnType<typeof setTimeout> | null = null
+let captureAttempts = 0
+let captureFailed = false
 let currentAudioSrc = ""
 let corsRetried = false
 
-function resetAnalyser(): void {
+function stopSpectrum() {
+    if (spectrumTimer !== null) clearTimeout(spectrumTimer)
+    spectrumTimer = null
+    const old = spectrum
+    spectrum = null
+    if (!old) return
+    old.stream.getTracks().forEach((track) => track.stop())
+    void old.ctx.close().catch(() => {})
+    for (const { notify } of levelListeners) notify(null)
+}
+
+function canSample() {
+    return (
+        levelListeners.size > 0 &&
+        !document.hidden &&
+        !audio.paused &&
+        !audio.ended &&
+        !corsRetried &&
+        audio.readyState >= 2 &&
+        audio.currentSrc === currentAudioSrc &&
+        Boolean(currentAudioSrc && captureStream && AudioContextCtor)
+    )
+}
+
+function createSpectrum() {
+    if (!captureStream || !AudioContextCtor) return
+    let ctx: AudioContext | undefined
+    let stream: MediaStream | undefined
     try {
-        analyserSource?.disconnect()
-    } catch {
-        /* 已断开 */
-    }
-    analyserSource = null
-    analyserNode = null
-    analyserData = null
-    analyserFailed = false
-    lastAnalyserAttempt = 0
-    if (audioCtx) {
-        const ctx = audioCtx
-        audioCtx = null
-        void ctx.close().catch(() => {})
-    }
-}
-
-// 主播放器统一换源：优先 CORS 模式，失败时由 error 监听器自动降级重载
-function setAudioSource(url: string): void {
-    resetAnalyser()
-    currentAudioSrc = url
-    corsRetried = false
-    if (typeof (audio as CaptureStreamAudio).captureStream === "function") {
-        audio.crossOrigin = "anonymous"
-    } else {
-        audio.removeAttribute("crossorigin")
-    }
-    audio.src = url
-    currentAudioSrc = audio.src
-}
-
-// 频谱读取节流：约 30fps，多个电平条同帧调用时共享同一份结果
-const LEVELS_INTERVAL = 32
-
-interface LevelCacheEntry {
-    levels: number[]
-    updatedAt: number
-}
-
-const levelsCache = new Map<number, LevelCacheEntry>()
-
-function getAudioContextCtor(): typeof AudioContext | null {
-    if (typeof window === "undefined") return null
-    if (typeof AudioContext !== "undefined") return AudioContext
-    const w = window as Window & { webkitAudioContext?: typeof AudioContext }
-    return w.webkitAudioContext ?? null
-}
-
-// createMediaElementSource 会接管元素输出，跨域媒体会被 Web Audio 置为静音；
-// 只有媒体确定同源（或 blob/data/file）时才允许走这条回退。
-function canUseElementSource(): boolean {
-    try {
-        if (!audio.currentSrc) return false
-        const url = new URL(audio.currentSrc, window.location.href)
-        if (url.protocol === "blob:" || url.protocol === "data:" || url.protocol === "file:") {
-            return true
+        stream = captureStream.call(audio)
+        if (!stream.getAudioTracks().length) {
+            stream.getTracks().forEach((track) => track.stop())
+            // 某些媒体在 readyState 更新之后才暴露捕获的音轨；有限重试，不空转。
+            if (++captureAttempts < 4) spectrumTimer = setTimeout(sampleSpectrum, 500)
+            return
         }
-        return url.origin === window.location.origin
-    } catch {
-        return false
-    }
-}
-
-function ensureAnalyser(): AnalyserNode | null {
-    if (analyserNode) return analyserNode
-    if (analyserFailed || typeof window === "undefined") return null
-    const now = performance.now()
-    // 刚切歌时 captureStream 可能还没有音轨，限频重试，避免每帧创建 AudioContext
-    if (now - lastAnalyserAttempt < 500) return null
-    lastAnalyserAttempt = now
-
-    const Ctor = getAudioContextCtor()
-    if (!Ctor) {
-        analyserFailed = true
-        return null
-    }
-
-    let ctx: AudioContext | null = null
-    try {
-        ctx = new Ctor()
+        ctx = new AudioContextCtor()
         const analyser = ctx.createAnalyser()
-        // fftSize 512 → 256 个频格；48kHz 下约 94Hz/格，覆盖 40Hz~12kHz 的主要能量区域
         analyser.fftSize = 512
         analyser.smoothingTimeConstant = 0.72
         analyser.minDecibels = -85
         analyser.maxDecibels = -25
-
-        let source: AudioNode | null = null
-        let sink: GainNode | null = null
-        const captureAudio = audio as CaptureStreamAudio
-        const capture =
-            captureAudio.captureStream ??
-            captureAudio.mozCaptureStream ??
-            captureAudio.webkitCaptureStream
-        if (typeof capture === "function") {
-            const stream = capture.call(audio)
-            if (stream.getAudioTracks().length > 0) {
-                source = ctx.createMediaStreamSource(stream)
-                source.connect(analyser)
-                // 不直接连 destination（否则会与元素自身输出叠加成回声）；
-                // 经 0 增益的 sink 拉取音频图，保证 AnalyserNode 持续被处理。
-                sink = ctx.createGain()
-                sink.gain.value = 0
-                analyser.connect(sink)
-                sink.connect(ctx.destination)
-            } else {
-                void ctx.close()
-                return null
-            }
+        const sink = ctx.createGain()
+        sink.gain.value = 0
+        ctx.createMediaStreamSource(stream).connect(analyser).connect(sink).connect(ctx.destination)
+        const graph = {
+            ctx,
+            stream,
+            analyser,
+            data: new Uint8Array(analyser.frequencyBinCount),
+            bands: new Map(),
+            levels: new Map(),
+        } satisfies Spectrum
+        spectrum = graph
+        if (ctx.state === "suspended") {
+            // Autoplay 可能要等手势才恢复；等待一次，不为挂起的 AudioContext 轮询。
+            void ctx.resume().then(
+                () => spectrum === graph && refreshSpectrum(),
+                () => spectrum === graph && stopSpectrum(),
+            )
         }
-
-        if (!source) {
-            if (!canUseElementSource()) {
-                void ctx.close()
-                analyserFailed = true
-                return null
-            }
-            // 回退：MediaElementSource 接管了 <audio> 输出，必须接回 destination 才有声音
-            source = ctx.createMediaElementSource(audio)
-            source.connect(analyser)
-            analyser.connect(ctx.destination)
-        }
-
-        // 自动播放策略可能让 AudioContext 初始为 suspended；播放中的后续调用会再尝试恢复
-        if (ctx.state === "suspended") void ctx.resume().catch(() => {})
-
-        audioCtx = ctx
-        analyserNode = analyser
-        analyserSource = source
-        analyserData = new Uint8Array(analyser.frequencyBinCount)
-        return analyser
     } catch {
-        // 创建/连接失败（如跨域 captureStream 被拒绝）时释放已创建的上下文，避免泄漏
-        if (ctx) void ctx.close().catch(() => {})
-        analyserFailed = true
-        return null
+        stream?.getTracks().forEach((track) => track.stop())
+        void ctx?.close().catch(() => {})
+        captureFailed = true
     }
 }
 
-/**
- * 读取当前音频的实时频谱，返回 count 个 0..1 的归一化频段值（低频 → 高频）。
- * 非浏览器 / AudioContext 被阻塞 / 尚未播放 / 分析不可用时返回全 0，调用方保持静止即可。
- */
-export function getAudioLevels(count: number): number[] {
-    const n = Math.max(1, Math.min(32, Math.floor(count) || 1))
-    let entry = levelsCache.get(n)
-    if (!entry) {
-        entry = { levels: new Array<number>(n).fill(0), updatedAt: 0 }
-        levelsCache.set(n, entry)
+function getBands(graph: Spectrum, count: number) {
+    let bands = graph.bands.get(count)
+    if (!bands) {
+        const bins = graph.data.length
+        const nyquist = graph.ctx.sampleRate / 2
+        const ratio = Math.min(12000, nyquist) / 40
+        bands = Array.from({ length: count }, (_, i) => {
+            const low = ((40 * Math.pow(ratio, i / count)) / nyquist) * bins
+            const high = ((40 * Math.pow(ratio, (i + 1) / count)) / nyquist) * bins
+            const start = Math.min(bins - 1, Math.floor(low))
+            return {
+                start,
+                end: Math.max(start + 1, Math.min(bins, Math.ceil(high))),
+                gain: 1 + (count > 1 ? i / (count - 1) : 0) * 0.9,
+            }
+        })
+        graph.bands.set(count, bands)
+        graph.levels.set(count, new Array<number>(count))
     }
-    const levels = entry.levels
-    if (typeof window === "undefined") return levels
+    return bands
+}
 
-    const now = performance.now()
-    if (now - entry.updatedAt < LEVELS_INTERVAL) return levels
-
-    const hasSignal =
-        !audio.paused && !audio.ended && audio.readyState >= 2 && Boolean(audio.currentSrc)
-    const analyser = hasSignal ? ensureAnalyser() : null
-    // 自动播放策略可能让 AudioContext 停在 suspended：播放期间限频重试恢复
-    if (audioCtx && audioCtx.state === "suspended" && now - lastResumeAttempt > 1000) {
-        lastResumeAttempt = now
-        void audioCtx.resume().catch(() => {})
+function sampleSpectrum() {
+    spectrumTimer = null
+    if (!canSample()) return stopSpectrum()
+    if (!spectrum) createSpectrum()
+    const graph = spectrum
+    if (!graph || graph.ctx.state !== "running") return
+    graph.analyser.getByteFrequencyData(graph.data)
+    // 每次取谱只读一次 FFT；相同条数的标题栏与列表行共用归一化结果。
+    for (const { count } of levelListeners) {
+        if (graph.bands.has(count)) continue
+        getBands(graph, count)
     }
-    const data = analyserData
-    if (!analyser || !data || !audioCtx || !analyserSource) {
-        for (let i = 0; i < n; i++) levels[i] = 0
-        entry.updatedAt = now
-        return levels
+    for (const [count, bands] of graph.bands) {
+        const levels = graph.levels.get(count)!
+        for (let i = 0; i < count; i++) {
+            const { start, end, gain } = bands[i]
+            let sum = 0
+            for (let bin = start; bin < end; bin++) sum += graph.data[bin]
+            levels[i] = Math.min(1, Math.pow((sum / (end - start) / 255) * gain, 1.15))
+        }
     }
+    for (const { count, notify } of levelListeners) notify(graph.levels.get(count)!)
+    spectrumTimer = setTimeout(sampleSpectrum, LEVELS_INTERVAL)
+}
 
-    analyser.getByteFrequencyData(data)
-    const binCount = analyser.frequencyBinCount
-    const nyquist = audioCtx.sampleRate / 2
-    const MIN_FREQ = 40
-    const MAX_FREQ = Math.min(12000, nyquist)
-    const ratio = MAX_FREQ / MIN_FREQ
+function refreshSpectrum() {
+    if (!canSample()) return stopSpectrum()
+    if (spectrumTimer === null && !captureFailed && captureAttempts < 4) sampleSpectrum()
+}
 
-    for (let i = 0; i < n; i++) {
-        // 对数分段：低频段窄、高频段宽，更接近人耳对频率的感知
-        const f0 = MIN_FREQ * Math.pow(ratio, i / n)
-        const f1 = MIN_FREQ * Math.pow(ratio, (i + 1) / n)
-        let start = Math.floor((f0 / nyquist) * binCount)
-        let end = Math.ceil((f1 / nyquist) * binCount)
-        start = Math.max(0, Math.min(binCount - 1, start))
-        end = Math.max(start + 1, Math.min(binCount, end))
-
-        let sum = 0
-        for (let b = start; b < end; b++) sum += data[b]
-        const avg = sum / (end - start) / 255
-        // 高频天然能量偏低，按条的位置做轻微补偿；pow 曲线让小音量也有可见起伏
-        const gain = 1 + (n > 1 ? i / (n - 1) : 0) * 0.9
-        levels[i] = Math.min(1, Math.pow(avg * gain, 1.15))
+export function subscribeAudioLevels(bars: number, notify: LevelListener) {
+    const listener = { count: Math.max(1, Math.min(32, Math.floor(bars) || 1)), notify }
+    levelListeners.add(listener)
+    captureAttempts = 0
+    refreshSpectrum()
+    return () => {
+        levelListeners.delete(listener)
+        if (!levelListeners.size) stopSpectrum()
     }
-
-    entry.updatedAt = now
-    return levels
 }
 
 // ── 音质等级 ──
@@ -395,9 +328,14 @@ export const playHistory = reactive<HistoryEntry[]>([])
 export const historyLoaded = ref(false)
 
 let resumeTime = 0
-let pendingSeek = 0
+let pendingSeek: number | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+let seekSaveTimer: ReturnType<typeof setTimeout> | null = null
 let lastTimeSave = 0
+
+// 最新实际切换的音源，避免把 A 正在播的时间计入仍在请求的 B。
+let lastPlayedSong: SearchSong | null = null
+let loadSeq = 0
 
 // ── 听歌打卡 & 提交播放状态 ──
 // 提交播放状态的间隔（毫秒）
@@ -434,18 +372,15 @@ async function scrobbleSong(song: SearchSong, time: number) {
 }
 
 async function submitPlayState(song: SearchSong, progress: number) {
-    // 节流判断必须在任何 await 之前完成并立即占位：updateTime 由 rAF 以约 60fps 驱动，
-    // 若把判断放在 await loadConfig() 之后，首次请求返回前会有大量调用重复穿透。
+    // 必须在 await 之前占位并快照本次会话，避免事件重入或切歌时串用会话。
     const now = nowMs()
     if (now - lastSubmitTime < SUBMIT_INTERVAL) return
     lastSubmitTime = now
+    const sessionId = currentSessionId
     try {
         const config = await loadConfig()
-        if (!config.ncmCookie) return
-        if (!currentSessionId) {
-            currentSessionId = generateSessionId()
-        }
-        await ncmSubmitPlayState(song.id, progress, "list_loop", currentSessionId, config.ncmCookie)
+        if (!config.ncmCookie || !sessionId) return
+        await ncmSubmitPlayState(song.id, progress, "list_loop", sessionId, config.ncmCookie)
     } catch {
         // 提交失败不影响播放
     }
@@ -455,6 +390,7 @@ async function submitPlayState(song: SearchSong, progress: number) {
 const playedShuffleIds = new Set<number>()
 let plannedNextIndex = -1
 let plannedNextId = -1
+let preloadPrepared = false
 let preloaded: {
     songId: number
     url: string
@@ -473,6 +409,7 @@ preloadAudio.crossOrigin = "anonymous"
 function invalidatePlan() {
     plannedNextIndex = -1
     plannedNextId = -1
+    preloadPrepared = false
 }
 
 // 智能随机：优先从未播放过的歌中随机，全部播过则重置一轮
@@ -497,27 +434,28 @@ function pickNextIndex(): number {
 }
 
 async function preloadNext() {
+    if (preloadPrepared) return
+    preloadPrepared = true
     if (player.queue.length === 0 || player.repeatMode === "one") return
-    // 计划失效（队列变动/尚未计划）时重新预选
-    if (plannedNextIndex === -1 || player.queue[plannedNextIndex]?.id !== plannedNextId) {
-        plannedNextIndex = pickNextIndex()
-        plannedNextId = player.queue[plannedNextIndex]?.id ?? -1
-    }
-    if (plannedNextIndex === -1) return
+    // 每个播放计划只做一次尾段预选，包含没有下一首的情况。
+    plannedNextIndex = pickNextIndex()
+    plannedNextId = player.queue[plannedNextIndex]?.id ?? -1
     const song = player.queue[plannedNextIndex]
     if (!song) return
     if (preloaded?.songId === song.id || preloadingId === song.id || preloadFailedId === song.id)
         return
+    const prefQuality = player.quality
     preloadingId = song.id
     try {
         const [urlRes, lyricRes] = await Promise.all([fetchSongUrl(song.id), ncmLyric(song.id)])
+        if (preloadingId !== song.id || player.quality !== prefQuality) return
         const url = urlRes.url
         if (url) {
             preloaded = {
                 songId: song.id,
                 url,
                 lyrics: parseLrc(lyricRes.lrc?.lyric ?? ""),
-                prefQuality: player.quality,
+                prefQuality,
                 quality: urlRes.quality,
             }
             // 预热音频缓冲，切歌时命中浏览器缓存
@@ -526,17 +464,34 @@ async function preloadNext() {
             preloadFailedId = song.id
         }
     } catch {
-        preloadFailedId = song.id
+        if (preloadingId === song.id) preloadFailedId = song.id
     } finally {
-        preloadingId = -1
+        if (preloadingId === song.id) preloadingId = -1
     }
+}
+
+function hasSelectedSource() {
+    return (
+        lastPlayedSong !== null &&
+        lastPlayedSong.id === player.currentSong?.id &&
+        Boolean(currentAudioSrc) &&
+        audio.currentSrc === currentAudioSrc &&
+        audio.readyState >= 1
+    )
+}
+
+function selectedTime() {
+    if (hasSelectedSource()) return pendingSeek ?? audio.currentTime
+    return !currentAudioSrc || lastPlayedSong?.id === player.currentSong?.id
+        ? player.currentTime
+        : 0
 }
 
 function snapshot(): PlayerSnapshot {
     return {
         queue: [...player.queue],
         queueIndex: player.queueIndex,
-        currentTime: player.currentTime,
+        currentTime: player.currentSong ? selectedTime() : 0,
         volume: player.volume,
         quality: player.quality,
         repeatMode: player.repeatMode,
@@ -544,9 +499,35 @@ function snapshot(): PlayerSnapshot {
     }
 }
 
+function flushSnapshot() {
+    if (saveTimer !== null) clearTimeout(saveTimer)
+    saveTimer = null
+    lastTimeSave = nowMs()
+    void savePlayerSnapshot(snapshot())
+}
+
 function schedulePersist() {
-    if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => savePlayerSnapshot(snapshot()), 800)
+    if (saveTimer !== null) clearTimeout(saveTimer)
+    saveTimer = setTimeout(flushSnapshot, 800)
+}
+
+function persistPosition(flush = false) {
+    if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
+    seekSaveTimer = null
+    if (saveTimer !== null) {
+        // 结构快照待写时，从同一份状态记录位置，不把进度写到上一首歌的快照下。
+        if (flush) flushSnapshot()
+        return
+    }
+    const song = player.currentSong
+    if (!song) return
+    lastTimeSave = nowMs()
+    void savePlaybackPosition(song.id, selectedTime(), flush)
+}
+
+function scheduleSeekPersist() {
+    if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
+    seekSaveTimer = setTimeout(() => persistPosition(true), 800)
 }
 
 function recordHistory(song: SearchSong) {
@@ -566,7 +547,7 @@ async function restorePlayerState() {
     const [snap, hist] = await Promise.all([loadPlayerSnapshot(), loadHistory()])
     playHistory.push(...hist)
     historyLoaded.value = true
-    if (snap && snap.queue.length > 0) {
+    if (snap?.queue.length && !player.currentSong && loadSeq === 0) {
         player.queue = snap.queue
         player.queueIndex = Math.min(Math.max(snap.queueIndex, 0), snap.queue.length - 1)
         player.currentSong = player.queue[player.queueIndex] ?? null
@@ -576,77 +557,142 @@ async function restorePlayerState() {
         player.actualQuality = snap.quality
         player.repeatMode = snap.repeatMode
         player.shuffle = snap.shuffle
-        player.currentTime = snap.currentTime
-        resumeTime = snap.currentTime
+        player.duration = (player.currentSong?.dt ?? 0) / 1000
+        player.currentTime = clampTime(snap.currentTime)
+        resumeTime = player.currentTime
         setWindowTitle(player.currentSong)
+    } else if (loadSeq !== 0 || player.queue.length) {
+        schedulePersist()
     }
+    // 只观察数组结构：保留外部直接 splice 的用法，不遍历每首歌的专辑和歌手。
     watch(
-        () => [
-            player.queue,
-            player.queueIndex,
-            player.volume,
-            player.quality,
-            player.repeatMode,
-            player.shuffle,
-        ],
+        () => player.queue,
+        () => {
+            invalidatePlan()
+            schedulePersist()
+        },
+        { deep: 1 },
+    )
+    watch(
+        () => [player.queueIndex, player.volume, player.quality, player.repeatMode, player.shuffle],
         schedulePersist,
-        { deep: true },
     )
 }
 restorePlayerState()
 
-let animFrame = 0
+const PROGRESS_INTERVAL = 200
+const MEDIA_SYNC_INTERVAL = 2000
+const POSITION_SAVE_INTERVAL = 10000
+let lastProgressUpdate = -Infinity
 let lastMediaSync = 0
 
-function updateTime() {
-    player.currentTime = audio.currentTime
-    player.duration = audio.duration || 0
-    if (player.lyrics.length > 0) {
-        player.currentLyricIndex = getCurrentLine(player.lyrics, player.currentTime)
-    }
-    const now = nowMs()
-    if (now - lastMediaSync > 2000) {
-        lastMediaSync = now
-        updateMedia({ position: player.currentTime })
-    }
-    if (now - lastTimeSave > 10000) {
-        lastTimeSave = now
-        savePlayerSnapshot(snapshot())
-    }
-    // 定期提交播放状态（每 30 秒），节流由 submitPlayState 内部统一把关
-    if (player.currentSong && player.playing && now - lastSubmitTime >= SUBMIT_INTERVAL) {
-        submitPlayState(player.currentSong, Math.floor(player.currentTime))
-    }
-    // 快结束时提前准备下一首（音频 + 歌词）
-    if (player.duration > 0 && player.duration - player.currentTime < 20) {
-        preloadNext()
-    }
-    animFrame = requestAnimationFrame(updateTime)
+function clampTime(seconds: number, duration = player.duration) {
+    const t = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+    return Number.isFinite(duration) && duration > 0 ? Math.min(t, duration) : t
 }
 
-audio.addEventListener("loadedmetadata", () => {
-    if (pendingSeek > 0) {
-        audio.currentTime = pendingSeek
-        player.currentTime = pendingSeek
-        pendingSeek = 0
+function syncLyricIndex(force = false) {
+    const { lyrics, currentLyricIndex: index, currentTime: time } = player
+    if (
+        force ||
+        time < (lyrics[index]?.time ?? -Infinity) ||
+        time >= (lyrics[index + 1]?.time ?? Infinity)
+    ) {
+        player.currentLyricIndex = getCurrentLine(lyrics, time)
     }
+}
+
+function publishProgress(force = false) {
+    if (!hasSelectedSource()) return
+    const now = nowMs()
+    if (!force && (document.hidden || now - lastProgressUpdate < PROGRESS_INTERVAL)) return
+    lastProgressUpdate = now
+    if (Number.isFinite(audio.duration) && audio.duration > 0) player.duration = audio.duration
+    player.currentTime = clampTime(selectedTime())
+    syncLyricIndex()
+}
+
+function syncMediaPosition(position: number, state?: { isPlaying?: boolean; duration?: number }) {
+    lastMediaSync = nowMs()
+    void updateMedia({ position, ...state })
+}
+
+// 播放时钟由媒体元素提供，和 WebView 的刷新率、可视化动画无关。
+audio.addEventListener("timeupdate", () => {
+    publishProgress()
+    if (audio.paused || audio.ended || audio.seeking || !hasSelectedSource() || !lastPlayedSong)
+        return
+    const now = nowMs()
+    const position = audio.currentTime
+    if (now - lastMediaSync >= MEDIA_SYNC_INTERVAL) syncMediaPosition(position)
+    if (now - lastTimeSave >= POSITION_SAVE_INTERVAL) persistPosition()
+    if (now - lastSubmitTime >= SUBMIT_INTERVAL) {
+        void submitPlayState(lastPlayedSong, Math.floor(position))
+    }
+    if (!preloadPrepared && player.duration > 0 && player.duration - position < 20)
+        void preloadNext()
 })
 
-audio.addEventListener("play", () => {
-    player.playing = true
-    animFrame = requestAnimationFrame(updateTime)
-    updateMedia({ isPlaying: true })
+audio.addEventListener("loadedmetadata", () => {
+    if (!hasSelectedSource()) return
+    if (pendingSeek !== null) {
+        const requested = pendingSeek
+        pendingSeek = null
+        audio.currentTime = clampTime(requested, audio.duration)
+    }
+    publishProgress(true)
+    syncMediaPosition(audio.currentTime, { duration: player.duration })
 })
+audio.addEventListener("durationchange", () => publishProgress(true))
+audio.addEventListener("seeked", () => {
+    if (!hasSelectedSource()) return
+    publishProgress(true)
+    syncMediaPosition(audio.currentTime)
+    scheduleSeekPersist()
+})
+audio.addEventListener("play", () => {
+    player.playing = !audio.paused
+    publishProgress(true)
+    if (!audio.paused) void updateMedia({ isPlaying: true })
+})
+audio.addEventListener("playing", refreshSpectrum)
+audio.addEventListener("waiting", stopSpectrum)
 audio.addEventListener("pause", () => {
+    if (!audio.paused) return // 上一音源的 pause 事件可能已经排队
     player.playing = false
-    cancelAnimationFrame(animFrame)
-    updateMedia({ isPlaying: false })
-    savePlayerSnapshot(snapshot())
+    stopSpectrum()
+    publishProgress(true)
+    if (!lastPlayedSong || !currentAudioSrc) return
+    syncMediaPosition(audio.currentTime, { isPlaying: false })
+    if (hasSelectedSource()) persistPosition(true)
 })
 audio.addEventListener("ended", () => {
+    if (!audio.ended) return
     player.playing = false
-    cancelAnimationFrame(animFrame)
+    stopSpectrum()
+    publishProgress(true)
     next()
+})
+
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+        stopSpectrum()
+        if (
+            saveTimer !== null ||
+            seekSaveTimer !== null ||
+            (!audio.paused && hasSelectedSource())
+        ) {
+            persistPosition(true)
+        }
+    } else {
+        publishProgress(true)
+        refreshSpectrum()
+    }
+})
+window.addEventListener("pagehide", () => {
+    if (saveTimer !== null || seekSaveTimer !== null || (!audio.paused && hasSelectedSource())) {
+        persistPosition(true)
+    }
 })
 audio.addEventListener("error", () => {
     // CORS 模式的媒体加载失败（常见于不返回 ACAO 的第三方源）：自动去掉 crossOrigin
@@ -659,7 +705,8 @@ audio.addEventListener("error", () => {
         audio.crossOrigin === "anonymous"
     ) {
         corsRetried = true
-        resetAnalyser()
+        stopSpectrum()
+        pendingSeek = selectedTime()
         audio.removeAttribute("crossorigin")
         audio.src = failedSrc
         currentAudioSrc = audio.src
@@ -668,14 +715,8 @@ audio.addEventListener("error", () => {
         return
     }
     player.loading = false
+    stopSpectrum()
 })
-
-// 最近一次成功切换 audio.src 的歌曲；播放失败时用于回滚 currentSong，
-// 避免"实际播放 A 但界面显示 B"的脱节（如点击无版权/VIP 歌曲时）
-let lastPlayedSong: SearchSong | null = null
-
-// 播放请求序号：快速切歌时只允许最新一次请求真正切换 audio.src / 回滚
-let loadSeq = 0
 
 function rollbackCurrentSong() {
     const prev = lastPlayedSong
@@ -688,49 +729,64 @@ function rollbackCurrentSong() {
     }
 }
 
+function activateTrack(
+    song: SearchSong,
+    url: string,
+    quality: PlayerState["quality"],
+    seekTo: number,
+    lyrics: LyricLine[] = [],
+) {
+    stopSpectrum()
+    captureFailed = false
+    captureAttempts = 0
+    corsRetried = false
+    if (captureStream && AudioContextCtor) audio.crossOrigin = "anonymous"
+    else audio.removeAttribute("crossorigin")
+    audio.src = url
+    currentAudioSrc = audio.src
+
+    lastPlayedSong = song
+    player.actualQuality = quality
+    player.duration = song.dt / 1000
+    player.currentTime = clampTime(seekTo)
+    resumeTime = 0
+    pendingSeek = player.currentTime > 0 ? player.currentTime : null
+    player.lyrics = lyrics
+    syncLyricIndex(true)
+    lastProgressUpdate = -Infinity
+    lastTimeSave = lastMediaSync = lastSubmitTime = nowMs()
+    currentSessionId = generateSessionId()
+    if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
+    seekSaveTimer = null
+    // 同一首歌重播或更换音质也要用新的起点替换之前的进度键。
+    schedulePersist()
+    syncMediaMetadata(song)
+    void audio.play().catch(() => {})
+    void setWindowTitle(song)
+    recordHistory(song)
+    startScrobbleTimer(song)
+}
+
 async function loadAndPlay(song: SearchSong, seekTo = 0) {
     const seq = ++loadSeq
     player.loading = true
-    pendingSeek = seekTo
     playedShuffleIds.add(song.id)
     invalidatePlan()
     preloadFailedId = -1
-    currentSessionId = generateSessionId()
-    // 以当前时刻为起点，首次提交将发生在播放约 30 秒后，避免开头提交 progress≈0 的无效记录
-    lastSubmitTime = nowMs()
-
-    // 清除之前的打卡定时器
-    if (scrobbleTimer) {
-        clearTimeout(scrobbleTimer)
-        scrobbleTimer = null
-    }
 
     try {
-        // 预加载结果仅在音质设置未变时可用（防 setQuality 后旧音质缓存被误用）
         const cached =
             preloaded?.songId === song.id && preloaded.prefQuality === player.quality
                 ? preloaded
                 : null
         if (cached) {
             preloaded = null
-            setAudioSource(cached.url)
-            lastPlayedSong = song
-            player.actualQuality = cached.quality
-            audio.play().catch(() => {})
-            syncMediaMetadata(song)
-            setWindowTitle(song)
-            recordHistory(song)
-            player.lyrics = cached.lyrics
-            player.currentLyricIndex = getCurrentLine(player.lyrics, 0)
-            // 开始打卡计时（播放30秒后打卡）
-            startScrobbleTimer(song)
+            activateTrack(song, cached.url, cached.quality, seekTo, cached.lyrics)
             return
         }
         const { url, data: urlData, quality } = await fetchSongUrl(song.id)
-        // 竞态防护：期间用户又点了别的歌，丢弃本次过期结果
         if (seq !== loadSeq) return
         if (!url) {
-            // 检查是否为VIP歌曲或版权受限
             if (urlData?.[0]?.fee === 1) {
                 toast.error("该歌曲为VIP专享，请开通VIP后播放。")
             } else if (urlData?.[0]?.fee === 4) {
@@ -738,41 +794,29 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
             } else {
                 toast.error("该歌曲暂无版权，请尝试其他音源。")
             }
-            // 未能切换到新歌：回滚到实际仍在播放的歌曲
             rollbackCurrentSong()
             return
         }
-        setAudioSource(url)
-        lastPlayedSong = song
-        player.actualQuality = quality
-        audio.play().catch(() => {})
-        syncMediaMetadata(song)
-        setWindowTitle(song)
-        recordHistory(song)
-
+        activateTrack(song, url, quality, seekTo)
         const lyricRes = await ncmLyric(song.id)
-        // 竞态防护：期间已切歌则丢弃本次歌词，避免歌词与音频脱节
         if (seq !== loadSeq) return
-        const lrc = lyricRes.lrc?.lyric ?? ""
-        player.lyrics = parseLrc(lrc)
-        player.currentLyricIndex = getCurrentLine(player.lyrics, 0)
-        // 开始打卡计时（播放30秒后打卡）
-        startScrobbleTimer(song)
+        player.lyrics = parseLrc(lyricRes.lrc?.lyric ?? "")
+        syncLyricIndex(true)
     } catch {
-        // 静默处理，但需回滚 currentSong（audio 可能仍在播上一首）；仅最新请求回滚
         if (seq === loadSeq) rollbackCurrentSong()
     } finally {
-        player.loading = false
+        if (seq === loadSeq) player.loading = false
     }
 }
 
 function startScrobbleTimer(song: SearchSong) {
-    // 播放30秒后进行打卡
+    if (scrobbleTimer !== null) clearTimeout(scrobbleTimer)
     scrobbleTimer = setTimeout(() => {
-        if (player.currentSong?.id === song.id && player.playing) {
-            scrobbleSong(song, Math.floor(song.dt / 1000))
+        scrobbleTimer = null
+        if (lastPlayedSong?.id === song.id && !audio.paused && !audio.ended) {
+            void scrobbleSong(song, Math.floor(song.dt / 1000))
         }
-    }, 30000)
+    }, SUBMIT_INTERVAL)
 }
 
 let loginRedirectTimer: ReturnType<typeof setTimeout> | null = null
@@ -811,13 +855,16 @@ export async function play(song?: SearchSong) {
         loadAndPlay(song)
     } else if (player.currentSong) {
         if (!audio.src) {
-            // 重启恢复后的首次播放：从上次进度继续
-            loadAndPlay(player.currentSong, resumeTime)
-            resumeTime = 0
+            // 地址尚未返回时忽略重复播放；成功换源后才清掉恢复位置。
+            if (!player.loading) void loadAndPlay(player.currentSong, resumeTime)
         } else {
             audio.play().catch(() => {})
         }
     }
+}
+
+export async function playQueue(songs: SearchSong[], startIndex = 0) {
+    if (await checkLoginBeforePlay()) setQueue(songs, startIndex)
 }
 
 export function pause() {
@@ -866,8 +913,25 @@ export function prev() {
 }
 
 export function seek(time: number) {
-    audio.currentTime = time
-    player.currentTime = time
+    if (!player.currentSong || !Number.isFinite(time)) return
+    const position = clampTime(time)
+    if (!currentAudioSrc) {
+        resumeTime = position
+    } else if (hasSelectedSource()) {
+        pendingSeek = null
+        audio.currentTime = clampTime(position, audio.duration)
+    } else if (lastPlayedSong?.id === player.currentSong.id) {
+        pendingSeek = position
+    } else {
+        return // 新音源仍在请求时，不把目标位置写到上一首歌。
+    }
+    player.currentTime = position
+    syncLyricIndex()
+    scheduleSeekPersist()
+}
+
+export function seekRelative(seconds: number) {
+    seek(selectedTime() + seconds)
 }
 
 export function setVolume(vol: number) {
@@ -931,11 +995,7 @@ export function removeFromQueue(index: number) {
     if (player.queueIndex > index) player.queueIndex--
     else if (player.queueIndex === index) {
         if (player.queue.length === 0) {
-            player.queueIndex = -1
-            player.currentSong = null
-            audio.pause()
-            clearMedia()
-            setWindowTitle(null)
+            clearQueue()
             return
         }
         if (player.queueIndex >= player.queue.length) player.queueIndex = 0
@@ -961,21 +1021,37 @@ export function moveQueueItem(from: number, to: number) {
 }
 
 export function clearQueue() {
+    ++loadSeq
     player.queue = []
     player.queueIndex = -1
     player.currentSong = null
+    player.currentTime = 0
+    player.duration = 0
     player.lyrics = []
     player.currentLyricIndex = -1
+    player.playing = player.loading = false
+    lastPlayedSong = null
+    resumeTime = 0
+    pendingSeek = null
+    if (scrobbleTimer !== null) clearTimeout(scrobbleTimer)
+    scrobbleTimer = null
+    if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
+    seekSaveTimer = null
     audio.pause()
-    resetAnalyser()
+    stopSpectrum()
     audio.removeAttribute("crossorigin")
     currentAudioSrc = ""
-    audio.src = ""
-    clearMedia()
-    setWindowTitle(null)
+    audio.removeAttribute("src")
+    audio.load()
+    void clearMedia()
+    void setWindowTitle(null)
     playedShuffleIds.clear()
     invalidatePlan()
     preloaded = null
+    preloadingId = -1
+    preloadAudio.removeAttribute("src")
+    preloadAudio.load()
+    schedulePersist()
 }
 
 export function setQueue(songs: SearchSong[], startIndex = 0) {

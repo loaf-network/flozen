@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { useMediaQuery } from "@vueuse/core"
 import { useRoute, useRouter } from "vue-router"
 import { ChevronLeft, ChevronRight, Minus, Search, Settings, Square, X } from "@lucide/vue"
 import { player } from "@/lib/player"
@@ -47,6 +48,7 @@ function syncHistoryState() {
 
 watch(() => route.fullPath, syncHistoryState, { immediate: true })
 
+const compact = useMediaQuery("(max-width: 760px)")
 const title = computed(() => TITLES[String(route.name)] ?? "Flozen")
 const song = computed(() => player.currentSong)
 const cover = computed(() => (song.value ? `${song.value.al.picUrl}?param=80y80` : ""))
@@ -135,18 +137,24 @@ function openPlayer() {
                 :aria-label="`正在播放 ${song?.name}，打开播放页`"
                 @click="openPlayer"
             >
-                <AppCover
-                    :src="cover"
-                    :alt="song?.al.name ?? ''"
-                    rounded="xs"
-                    class="h-[18px] w-[18px] shrink-0"
-                />
+                <AppCover :src="cover" alt="" rounded="xs" class="h-[18px] w-[18px] shrink-0" />
                 <span class="now-chip-title">{{ song?.name }}</span>
                 <span class="now-chip-artist">{{ artists }}</span>
-                <AppEqualizer :playing="player.playing" :bars="3" class="now-chip-eq shrink-0" />
+                <AppEqualizer
+                    v-if="!compact"
+                    :playing="player.playing"
+                    :bars="3"
+                    class="now-chip-eq shrink-0"
+                />
             </button>
 
-            <AppIconButton label="搜索（⌘K）" size="sm" class="tb-icon" @click="emit('search')">
+            <AppIconButton
+                label="全局搜索"
+                aria-keyshortcuts="Control+K Meta+K"
+                size="sm"
+                class="tb-icon"
+                @click="emit('search')"
+            >
                 <Search :size="15" />
             </AppIconButton>
             <AppIconButton
@@ -204,11 +212,10 @@ function openPlayer() {
     height: var(--titlebar-h);
     flex-shrink: 0;
     padding-left: 10px;
-    background: color-mix(in oklab, var(--bg) 88%, transparent);
+    background: var(--surface);
     border-bottom: 1px solid var(--sep);
     color: var(--fg-2);
     user-select: none;
-    backdrop-filter: blur(18px) saturate(1.25);
 }
 
 .titlebar--overlay {
@@ -216,8 +223,7 @@ function openPlayer() {
     inset: 0 0 auto 0;
     background: linear-gradient(to bottom, rgb(0 0 0 / 0.34), rgb(0 0 0 / 0));
     border-bottom: 0;
-    color: rgb(255 255 255 / 0.86);
-    backdrop-filter: none;
+    color: var(--media-fg-2);
 }
 
 .zone {
@@ -266,12 +272,12 @@ function openPlayer() {
     color: var(--accent-fg);
     box-shadow: var(--shadow-1);
     transition:
-        filter 120ms ease,
-        transform 120ms cubic-bezier(0.32, 0.72, 0, 1);
+        opacity var(--dur-1) var(--ease-out),
+        transform var(--dur-1) var(--ease-out);
 }
 
 .brand-mark:hover {
-    filter: brightness(1.08);
+    opacity: 0.9;
 }
 
 .brand-mark:active {
@@ -305,8 +311,8 @@ function openPlayer() {
     border-radius: 6px;
     color: var(--fg-2);
     transition:
-        background-color 120ms ease,
-        color 120ms ease;
+        background-color var(--dur-1) var(--ease-out),
+        color var(--dur-1) var(--ease-out);
 }
 
 .chrome-btn:hover:not(:disabled) {
@@ -363,27 +369,22 @@ function openPlayer() {
     padding: 0 8px 0 4px;
     border: 1px solid var(--sep);
     border-radius: 999px;
-    background: color-mix(in oklab, var(--surface) 72%, transparent);
+    background: var(--surface-2);
     color: var(--fg);
     transition:
-        background-color 160ms ease,
-        border-color 160ms ease,
-        transform 120ms cubic-bezier(0.32, 0.72, 0, 1);
+        background-color var(--dur-2) var(--ease-out),
+        border-color var(--dur-2) var(--ease-out);
 }
 
 .now-chip:hover {
-    background: var(--surface);
+    background: var(--surface-hover);
     border-color: var(--sep-strong);
-}
-
-.now-chip:active {
-    transform: scale(0.98);
 }
 
 .now-chip-title {
     min-width: 0;
     overflow: hidden;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -393,8 +394,8 @@ function openPlayer() {
     min-width: 0;
     max-width: 96px;
     overflow: hidden;
-    font-size: 10px;
-    color: var(--fg-3);
+    font-size: 12px;
+    color: var(--fg-2);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -402,24 +403,6 @@ function openPlayer() {
 .now-chip-eq {
     margin-left: 1px;
     color: var(--accent);
-}
-
-.titlebar--overlay .now-chip {
-    background: rgb(255 255 255 / 0.12);
-    border-color: rgb(255 255 255 / 0.16);
-    color: #fff;
-}
-
-.titlebar--overlay .now-chip:hover {
-    background: rgb(255 255 255 / 0.18);
-}
-
-.titlebar--overlay .now-chip-artist {
-    color: rgb(255 255 255 / 0.58);
-}
-
-.titlebar--overlay .now-chip-eq {
-    color: #fff;
 }
 
 .tb-icon {
@@ -449,8 +432,8 @@ function openPlayer() {
     height: 100%;
     color: var(--fg-2);
     transition:
-        background-color 120ms ease,
-        color 120ms ease;
+        background-color var(--dur-1) var(--ease-out),
+        color var(--dur-1) var(--ease-out);
 }
 
 .window-btn:hover {
@@ -459,12 +442,12 @@ function openPlayer() {
 }
 
 .window-btn--close:hover {
-    background: #e81123;
-    color: #fff;
+    background: var(--danger);
+    color: var(--media-fg);
 }
 
 .titlebar--overlay .window-btn {
-    color: rgb(255 255 255 / 0.78);
+    color: var(--media-fg-2);
 }
 
 .titlebar--overlay .window-btn:hover {
@@ -473,17 +456,39 @@ function openPlayer() {
 }
 
 .titlebar--overlay .window-btn--close:hover {
-    background: #e81123;
-    color: #fff;
+    background: var(--danger);
+    color: var(--media-fg);
+}
+
+@media (max-width: 880px) {
+    .now-chip {
+        max-width: 166px;
+    }
+    .now-chip-artist {
+        display: none;
+    }
 }
 
 @media (max-width: 760px) {
     .now-chip {
+        min-width: 28px;
+        justify-content: center;
+        padding: 0 4px;
+    }
+    .now-chip-title {
         display: none;
     }
-
     .crumb-title {
         max-width: 120px;
+    }
+}
+
+@media (max-width: 410px) {
+    .crumb {
+        display: none;
+    }
+    .drag-fill {
+        min-width: 0;
     }
 }
 

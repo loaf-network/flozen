@@ -2,10 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { CornerDownLeft, Search } from "@lucide/vue"
 import { ncmSearch, type SearchSong } from "@/lib/api"
-import { play, playHistory, setQueue } from "@/lib/player"
+import { play, playHistory, playQueue } from "@/lib/player"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
 
+const props = defineProps<{ returnFocus: HTMLElement | null }>()
 const open = defineModel<boolean>({ default: false })
 
 const query = ref("")
@@ -13,9 +14,9 @@ const results = ref<SearchSong[]>([])
 const loading = ref(false)
 const cursor = ref(0)
 const input = ref<HTMLInputElement>()
+const panel = ref<HTMLElement>()
 let timer: number | undefined
 let seq = 0
-let lastFocus: HTMLElement | null = null
 
 const items = computed<SearchSong[]>(() =>
     query.value.trim() ? results.value : playHistory.slice(0, 6).map((entry) => entry.song),
@@ -25,34 +26,32 @@ const hint = computed(() => (query.value.trim() ? "搜索网易云曲库" : "最
 
 watch(open, async (value) => {
     if (!value) {
+        ++seq
+        window.clearTimeout(timer)
         query.value = ""
         results.value = []
+        loading.value = false
         cursor.value = 0
-        // 关闭后把焦点还给触发它的元素（通常是标题栏搜索按钮）
-        lastFocus?.focus?.()
-        lastFocus = null
+        const trigger = props.returnFocus
+        await nextTick() // 应用解除 inert 之后再还原触发器焦点。
+        if (!open.value) trigger?.focus({ preventScroll: true })
         return
     }
-    lastFocus = document.activeElement as HTMLElement | null
     await nextTick()
-    input.value?.focus()
+    if (open.value) input.value?.focus({ preventScroll: true })
 })
 
 watch(query, (value) => {
     window.clearTimeout(timer)
+    const current = ++seq
     cursor.value = 0
+    results.value = []
     const keyword = value.trim()
-    if (!keyword) {
-        results.value = []
-        loading.value = false
-        return
-    }
-    timer = window.setTimeout(() => void search(keyword), 260)
+    loading.value = Boolean(keyword)
+    if (keyword) timer = window.setTimeout(() => void search(keyword, current), 260)
 })
 
-async function search(keyword: string) {
-    const current = ++seq
-    loading.value = true
+async function search(keyword: string, current: number) {
     try {
         const res = await ncmSearch(keyword, 8, 0)
         if (current !== seq) return
@@ -68,7 +67,7 @@ function move(step: number) {
     if (items.value.length === 0) return
     const next = cursor.value + step
     cursor.value = (next + items.value.length) % items.value.length
-    const el = document.querySelector<HTMLElement>(`[data-cmd-index="${cursor.value}"]`)
+    const el = panel.value?.querySelector<HTMLElement>(`[data-cmd-index="${cursor.value}"]`)
     el?.scrollIntoView({ block: "nearest" })
 }
 
@@ -76,12 +75,30 @@ async function choose(song: SearchSong | undefined) {
     if (!song) return
     const list = items.value
     const index = list.findIndex((item) => item.id === song.id)
-    if (query.value.trim() && list.length > 1) setQueue(list, Math.max(index, 0))
+    const fromSearch = Boolean(query.value.trim()) && list.length > 1
     open.value = false
-    await play(song)
+    if (fromSearch) await playQueue(list, Math.max(index, 0))
+    else await play(song)
 }
 
 function onKeydown(e: KeyboardEvent) {
+    if (e.isComposing) return
+    if (e.key === "Tab") {
+        const first = input.value
+        const buttons = panel.value?.querySelectorAll("button")
+        const last = buttons?.[buttons.length - 1] ?? first
+        const target =
+            e.shiftKey && e.target === first
+                ? last
+                : !e.shiftKey && e.target === last
+                  ? first
+                  : null
+        if (target) {
+            e.preventDefault()
+            target.focus()
+        }
+        return
+    }
     if (e.key === "Escape") {
         e.preventDefault()
         open.value = false
@@ -113,12 +130,10 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                 v-if="open"
                 class="fixed inset-0 z-[420] flex items-start justify-center px-6 pt-[14vh]"
             >
-                <div
-                    class="absolute inset-0 bg-black/25 backdrop-blur-[2px]"
-                    @click="open = false"
-                />
+                <div class="cmdk-scrim absolute inset-0" @click="open = false" />
 
                 <div
+                    ref="panel"
                     role="dialog"
                     aria-modal="true"
                     aria-label="全局搜索"
@@ -143,7 +158,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                     <div class="hairline-b" />
 
                     <div class="max-h-[46vh] overflow-y-auto p-1.5">
-                        <p class="px-2 py-1.5 text-[10px] font-semibold tracking-wide text-subtle">
+                        <p class="t-callout px-2 py-1.5 text-muted-foreground">
                             {{ hint }}
                         </p>
 
@@ -155,6 +170,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                             class="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left"
                             :class="i === cursor ? 'bg-primary/10' : 'hover:bg-accent'"
                             @mouseenter="cursor = i"
+                            @focus="cursor = i"
                             @click="choose(song)"
                         >
                             <AppCover
@@ -167,7 +183,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                                 <span class="block truncate text-[12.5px] font-medium">{{
                                     song.name
                                 }}</span>
-                                <span class="block truncate text-[11px] text-muted-foreground">
+                                <span class="t-callout block truncate text-muted-foreground">
                                     {{ song.ar.map((a) => a.name).join(" / ") }}
                                 </span>
                             </span>
@@ -187,7 +203,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                     </div>
 
                     <div
-                        class="hairline-t flex items-center gap-3 px-3.5 py-2 text-[10px] text-subtle"
+                        class="t-callout flex items-center gap-3 border-t border-border px-3.5 py-2 text-muted-foreground"
                     >
                         <span>↑↓ 选择</span>
                         <span>↵ 播放</span>
@@ -200,26 +216,26 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 </template>
 
 <style scoped>
+.cmdk-scrim {
+    background: var(--scrim);
+}
 .cmdk-enter-active,
 .cmdk-leave-active {
-    transition: opacity 160ms var(--ease-out);
+    transition: opacity var(--dur-2) var(--ease-out);
 }
-
+.cmdk-leave-active {
+    pointer-events: none;
+}
 .cmdk-enter-active .cmdk-panel,
 .cmdk-leave-active .cmdk-panel {
-    transition:
-        transform 200ms var(--ease-out),
-        opacity 200ms var(--ease-out);
+    transition: transform var(--dur-2) var(--ease-out);
 }
-
 .cmdk-enter-from,
 .cmdk-leave-to {
     opacity: 0;
 }
-
 .cmdk-enter-from .cmdk-panel,
 .cmdk-leave-to .cmdk-panel {
-    transform: translateY(-6px) scale(0.99);
-    opacity: 0;
+    transform: translateY(-4px);
 }
 </style>

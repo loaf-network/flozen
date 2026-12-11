@@ -68,6 +68,14 @@
     --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
     --danger: oklch(0.55 0.21 27);
 
+    /* 播放页始终使用深色封面材质，不随库页面主题翻转。 */
+    --media-bg: #000;
+    --media-fg: oklch(0.99 0.002 60);
+    --media-fg-2: oklch(0.84 0.008 60);
+    --media-hover: oklch(1 0 0 / 0.13);
+    --media-rail: oklch(1 0 0 / 0.28);
+    --scrim: oklch(0 0 0 / 0.35);
+
     --shadow-1: 0 0 0 0.5px oklch(0.2 0.01 60 / 0.05), 0 1px 2px oklch(0.2 0.01 60 / 0.06);
     --shadow-2:
         0 0 0 0.5px oklch(0.2 0.01 60 / 0.06), 0 10px 30px -8px oklch(0.2 0.01 60 / 0.22),
@@ -417,52 +425,28 @@
     opacity: 0;
 }
 
-/* 播放页：抽屉式覆盖层。进入时下层页面轻微后退，播放页自下而上滑入；退出时向下滑出 */
-.player-enter-active,
-.player-leave-active,
-.player-back-enter-active,
-.player-back-leave-active {
-    will-change: transform, opacity;
+/* 只过渡播放层；还原库页时不合成第二个全窗口缩放层。 */
+.show-player-enter-active {
+    transition: opacity var(--dur-3) var(--ease-out);
 }
-
-.player-enter-active {
-    transition: transform 460ms var(--ease-out);
-}
-.player-enter-from {
-    /* 覆盖层比 app-body 多出 titlebar 高度，需多滑 44px 才能完全藏到屏幕外 */
-    transform: translateY(calc(100% + var(--titlebar-h)));
-}
-
-/* 进入播放页期间：下层页面保持可见并轻微后退，避免播放页上滑时露出空白 */
-.player-leave-active {
-    transition:
-        transform 460ms var(--ease-out),
-        opacity 460ms var(--ease-out);
-    transform-origin: center top;
+.show-player-leave-active {
+    position: absolute;
+    inset: 0;
+    transition: visibility var(--dur-3) step-end;
     pointer-events: none;
 }
-.player-leave-to {
-    transform: scale(0.985);
-    opacity: 0.9;
+.show-player-leave-to {
+    visibility: hidden;
 }
-
-/* 退出播放页期间：下层页面从轻微缩小状态回到原位 */
-.player-back-enter-active {
-    transition:
-        transform 460ms var(--ease-out),
-        opacity 460ms var(--ease-out);
-    transform-origin: center top;
+.show-player-enter-from {
+    opacity: 0;
 }
-.player-back-enter-from {
-    transform: scale(0.985);
-    opacity: 0.8;
-}
-.player-back-leave-active {
-    transition: transform 460ms var(--ease-out);
+.hide-player-leave-active {
+    transition: opacity var(--dur-2) var(--ease-out);
     pointer-events: none;
 }
-.player-back-leave-to {
-    transform: translateY(calc(100% + var(--titlebar-h)));
+.hide-player-leave-to {
+    opacity: 0;
 }
 
 /* 列表阶梯进入（仅前 8 项，见 UI 标准） */
@@ -574,8 +558,10 @@ html[data-motion="off"] *::before,
 html[data-motion="off"] *::after {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
 }
 
 html[data-density="compact"] .page {
