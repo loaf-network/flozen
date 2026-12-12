@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
-import { Headphones, Info, Palette, Puzzle, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
+import { Info, Palette, Puzzle, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import PageHeader from "@/components/kit/PageHeader.vue"
 import AppCard from "@/components/kit/AppCard.vue"
@@ -24,7 +24,6 @@ const version = pkg.version
 const loading = ref(true)
 const failed = ref(false)
 const themeLabel = ref("")
-const ncmName = ref("")
 const agreed = ref(false)
 
 async function load() {
@@ -33,7 +32,6 @@ async function load() {
     try {
         const [config, mode] = await Promise.all([loadConfig(), loadTheme()])
         themeLabel.value = THEME_LABEL[mode]
-        ncmName.value = config.ncmProfile?.nickname ?? ""
         agreed.value = config.onboarded
     } catch {
         failed.value = true
@@ -81,27 +79,6 @@ function go(path: string) {
                     <template #leading>
                         <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
                             <User :size="15" class="text-muted-foreground" aria-hidden="true" />
-                        </span>
-                    </template>
-                </AppListRow>
-                <AppListRow
-                    title="第三方平台账号"
-                    subtitle="网易云音乐等已连接平台"
-                    chevron
-                    @click="go('/app/settings/ncm')"
-                >
-                    <template #leading>
-                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
-                            <Headphones
-                                :size="15"
-                                class="text-muted-foreground"
-                                aria-hidden="true"
-                            />
-                        </span>
-                    </template>
-                    <template #trailing>
-                        <span class="max-w-28 truncate text-[12px] text-muted-foreground">
-                            {{ ncmName || "未连接" }}
                         </span>
                     </template>
                 </AppListRow>

@@ -1,19 +1,31 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue"
-import { useRouter } from "vue-router"
-import { ChevronLeft, Loader2, PanelsTopLeft, Puzzle, RefreshCw, TriangleAlert } from "@lucide/vue"
+import { useRoute, useRouter } from "vue-router"
+import {
+    ChevronLeft,
+    Download,
+    Loader2,
+    PanelsTopLeft,
+    Puzzle,
+    RefreshCw,
+    TriangleAlert,
+    UserRound,
+} from "@lucide/vue"
 import { toast } from "vue-sonner"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppCard from "@/components/kit/AppCard.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
+import AppInput from "@/components/kit/AppInput.vue"
 import AppSkeleton from "@/components/kit/AppSkeleton.vue"
 import AppSwitch from "@/components/kit/AppSwitch.vue"
 import AppTag from "@/components/kit/AppTag.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
+import PluginAccountDialog from "@/components/settings/PluginAccountDialog.vue"
 import SettingsGroup from "@/components/settings/SettingsGroup.vue"
 import WebPluginSettings from "@/components/settings/WebPluginSettings.vue"
 import {
+    installPlugin,
     isolationLabel,
     listPlugins,
     reloadPlugin,
@@ -25,6 +37,7 @@ import type { PluginInfo, PluginListResult } from "@/lib/plugins"
 import { musicService } from "@/lib/providers"
 
 const router = useRouter()
+const route = useRoute()
 
 type BusyAction = "toggle" | "reload"
 
@@ -34,6 +47,10 @@ const failed = ref(false)
 const plugins = ref<PluginInfo[]>([])
 const userDirectory = ref("")
 const busyState = reactive<Record<string, BusyAction | undefined>>({})
+const installUrl = ref("")
+const installing = ref(false)
+const accountPlugin = ref<PluginInfo | null>(null)
+const accountOpen = ref(false)
 
 const userPlugins = computed(() => plugins.value)
 const activeCount = computed(() => plugins.value.filter((plugin) => plugin.enabled).length)
@@ -75,7 +92,15 @@ async function load() {
     }
 }
 
-onMounted(load)
+onMounted(async () => {
+    await load()
+    const accountId = typeof route.query.account === "string" ? route.query.account : ""
+    if (!accountId) return
+    const target = plugins.value.find(
+        (plugin) => plugin.id === accountId && plugin.account && plugin.enabled,
+    )
+    if (target) openAccount(target)
+})
 
 async function refreshList() {
     if (refreshing.value || loading.value) return
@@ -128,6 +153,29 @@ async function reload(plugin: PluginInfo) {
         delete busyState[plugin.id]
     }
 }
+
+async function install() {
+    const url = installUrl.value.trim()
+    if (!url || installing.value) return
+    installing.value = true
+    try {
+        await installPlugin(url)
+        await load()
+        installUrl.value = ""
+        void musicService.refresh()
+        void webUiManager.refresh(true)
+        toast.success("插件已安装并启用。")
+    } catch (reason) {
+        toast.error(typeof reason === "string" ? reason : "插件安装失败，请检查下载地址。")
+    } finally {
+        installing.value = false
+    }
+}
+
+function openAccount(plugin: PluginInfo) {
+    accountPlugin.value = plugin
+    accountOpen.value = true
+}
 </script>
 
 <template>
@@ -160,6 +208,36 @@ async function reload(plugin: PluginInfo) {
                 </AppIconButton>
             </AppTooltip>
         </header>
+
+        <section class="section" data-section="install">
+            <h2 class="t-subhead mb-3 text-muted-foreground">在线安装</h2>
+            <AppCard :padded="false">
+                <div class="px-4 py-3.5">
+                    <p class="text-[12px] leading-4 text-muted-foreground">
+                        粘贴插件 ZIP 包的下载地址，安装后会自动启用。
+                    </p>
+                    <div class="mt-2.5 flex items-center gap-2">
+                        <AppInput
+                            v-model="installUrl"
+                            class="flex-1"
+                            placeholder="https://example.com/flozen-plugin.zip"
+                            :disabled="installing"
+                            @keyup.enter="install"
+                        />
+                        <AppButton
+                            variant="primary"
+                            size="md"
+                            :loading="installing"
+                            :disabled="!installUrl.trim()"
+                            @click="install"
+                        >
+                            <template #icon><Download :size="14" /></template>
+                            安装
+                        </AppButton>
+                    </div>
+                </div>
+            </AppCard>
+        </section>
 
         <template v-if="loading">
             <SettingsGroup label="已安装插件" loading :rows="2" />
@@ -240,6 +318,16 @@ async function reload(plugin: PluginInfo) {
                         </p>
                     </div>
                     <div class="flex shrink-0 items-center gap-1.5">
+                        <AppButton
+                            v-if="plugin.account"
+                            variant="ghost"
+                            size="sm"
+                            :disabled="!plugin.enabled || isBusy(plugin.id)"
+                            @click="openAccount(plugin)"
+                        >
+                            <UserRound :size="13" />
+                            账号
+                        </AppButton>
                         <Loader2
                             v-if="busyState[plugin.id] === 'toggle'"
                             :size="13"
@@ -291,5 +379,7 @@ async function reload(plugin: PluginInfo) {
 
             <WebPluginSettings />
         </template>
+
+        <PluginAccountDialog v-model="accountOpen" :plugin="accountPlugin" />
     </div>
 </template>

@@ -50,7 +50,6 @@ export interface MusicProvider {
     id: string
     name: string
     version: string
-    builtin: boolean
     capabilities: ReadonlyArray<string>
     search(keywords: string, options?: ProviderSearchOptions): Promise<ProviderSearchResult>
     songUrl(track: Track, options?: ProviderSongUrlOptions): Promise<ProviderSongUrlResult>

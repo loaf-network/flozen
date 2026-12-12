@@ -6,6 +6,7 @@
 
 const fs = require("node:fs")
 const path = require("node:path")
+const zlib = require("node:zlib")
 const { spawn } = require("node:child_process")
 const { Worker } = require("node:worker_threads")
 
@@ -22,11 +23,13 @@ process.on("uncaughtException", fail)
 process.on("unhandledRejection", fail)
 process.stdin.once("end", () => void shutdown())
 
-const builtinDir = process.env.FLOZEN_PLUGIN_BUILTIN_DIR || ""
 const userDir = process.env.FLOZEN_PLUGIN_USER_DIR || ""
 const stateFile = process.env.FLOZEN_PLUGIN_STATE_FILE || ""
 
 const MAX_PLUGIN_BYTES = 1024 * 1024
+const MAX_PACKAGE_BYTES = 64 * 1024 * 1024
+const MAX_EXTRACTED_BYTES = 256 * 1024 * 1024
+const MAX_ARCHIVE_ENTRIES = 10000
 const REQUEST_TIMEOUT_MS = 30_000
 const state = { disabled: new Set() }
 const records = new Map()
@@ -85,6 +88,31 @@ function readManifest(dir) {
     if (!fs.statSync(entryPath, { throwIfNoEntry: false })?.isFile()) {
         throw new Error("插件 entry 文件不存在")
     }
+    let account
+    if (raw.account !== undefined) {
+        if (!raw.account || typeof raw.account !== "object" || Array.isArray(raw.account)) {
+            throw new Error("插件 account 必须是对象")
+        }
+        const ui = typeof raw.account.ui === "string" ? raw.account.ui.trim() : ""
+        if (!ui || path.isAbsolute(ui)) throw new Error("插件 account.ui 必须是相对路径")
+        const uiPath = path.resolve(dir, ui)
+        if (!uiPath.startsWith(prefix)) throw new Error("插件 account.ui 越出插件目录")
+        if (!fs.statSync(uiPath, { throwIfNoEntry: false })?.isFile()) {
+            throw new Error("插件 account.ui 文件不存在")
+        }
+        account = {
+            title:
+                typeof raw.account.title === "string" && raw.account.title.trim()
+                    ? raw.account.title.trim()
+                    : `${raw.name.trim()} 账号`,
+            description:
+                typeof raw.account.description === "string"
+                    ? raw.account.description
+                    : undefined,
+            ui,
+            uiPath,
+        }
+    }
     return {
         id: raw.id,
         name: raw.name.trim(),
@@ -100,77 +128,8 @@ function readManifest(dir) {
             ? raw.capabilities.filter((value) => typeof value === "string").slice(0, 64)
             : [],
         settings: raw.settings && typeof raw.settings === "object" ? raw.settings : {},
-        builtin: false,
+        account,
     }
-}
-
-/**
- * 预置插件只作为安装源：首次启动复制到用户插件目录，之后与普通用户插件
- * 完全等价，可被禁用、替换或删除。安装记录写在一个单独的文件里，这样用户
- * 手动删除插件目录后不会在下次启动时被重新补装。这样插件清单里的 builtin
- * 永远为 false。
- */
-function seedPresetPlugins() {
-    if (!builtinDir || !userDir) return
-    if (!fs.statSync(builtinDir, { throwIfNoEntry: false })?.isDirectory()) return
-    fs.mkdirSync(userDir, { recursive: true })
-    const markerFile = path.join(userDir, ".preset-seeded.json")
-    let seeded = {}
-    try {
-        const value = JSON.parse(fs.readFileSync(markerFile, "utf8"))
-        if (value && typeof value === "object" && !Array.isArray(value)) seeded = value
-    } catch {
-        // Missing marker means this is the first launch after installation.
-    }
-    let changed = false
-    const installed = new Map()
-    for (const entry of fs.readdirSync(userDir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue
-        try {
-            const manifest = JSON.parse(
-                fs.readFileSync(path.join(userDir, entry.name, "plugin.json"), "utf8"),
-            )
-            if (manifest && typeof manifest.id === "string") {
-                installed.set(manifest.id, {
-                    dir: path.join(userDir, entry.name),
-                    version: typeof manifest.version === "string" ? manifest.version : "",
-                })
-            }
-        } catch {
-            // Ignore malformed user folders; they are reported by scanDirectories.
-        }
-    }
-    for (const entry of fs.readdirSync(builtinDir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue
-        const source = path.join(builtinDir, entry.name)
-        let manifest
-        try {
-            manifest = JSON.parse(fs.readFileSync(path.join(source, "plugin.json"), "utf8"))
-        } catch {
-            continue
-        }
-        if (!manifest || typeof manifest.id !== "string" || !idPattern.test(manifest.id)) continue
-        const version = typeof manifest.version === "string" ? manifest.version : ""
-        const existing = installed.get(manifest.id)
-        const seededVersion = typeof seeded[manifest.id] === "string" ? seeded[manifest.id] : ""
-        if (seededVersion) {
-            // 用户删除了预置插件后不再补装；用户替换过的插件也不覆盖。
-            if (!existing || existing.version !== seededVersion) continue
-            if (existing.version === version) continue
-        } else if (existing && existing.version === version) {
-            seeded[manifest.id] = version
-            changed = true
-            continue
-        }
-        const target = existing ? existing.dir : path.join(userDir, manifest.id)
-        if (existing) fs.rmSync(existing.dir, { recursive: true, force: true })
-        fs.mkdirSync(target, { recursive: true })
-        fs.cpSync(source, target, { recursive: true, force: true })
-        installed.set(manifest.id, { dir: target, version })
-        seeded[manifest.id] = version
-        changed = true
-    }
-    if (changed) fs.writeFileSync(markerFile, JSON.stringify(seeded, null, 2))
 }
 
 function scanDirectories() {
@@ -178,7 +137,7 @@ function scanDirectories() {
     const seen = new Set()
     if (!userDir || !fs.statSync(userDir, { throwIfNoEntry: false })?.isDirectory()) return found
     for (const entry of fs.readdirSync(userDir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue
+        if (!entry.isDirectory() || entry.name.startsWith(".")) continue
         try {
             const manifest = readManifest(path.join(userDir, entry.name))
             if (seen.has(manifest.id)) continue
@@ -190,6 +149,173 @@ function scanDirectories() {
         }
     }
     return found
+}
+
+function findZipEnd(buffer) {
+    const minimum = Math.max(0, buffer.length - 22 - 0xffff)
+    for (let offset = buffer.length - 22; offset >= minimum; offset -= 1) {
+        if (buffer.readUInt32LE(offset) === 0x06054b50) return offset
+    }
+    throw codedError("invalid_request", "插件包不是有效的 ZIP 文件")
+}
+
+function extractZip(buffer, destination) {
+    if (buffer.length > MAX_PACKAGE_BYTES) throw codedError("too_large", "插件包过大")
+    const end = findZipEnd(buffer)
+    const count = buffer.readUInt16LE(end + 10)
+    const directorySize = buffer.readUInt32LE(end + 12)
+    const directoryOffset = buffer.readUInt32LE(end + 16)
+    if (count === 0 || count > MAX_ARCHIVE_ENTRIES) {
+        throw codedError("invalid_request", "插件包文件数量无效")
+    }
+    if (directoryOffset + directorySize > buffer.length) {
+        throw codedError("invalid_request", "插件包目录损坏")
+    }
+    fs.mkdirSync(destination, { recursive: true })
+    let cursor = directoryOffset
+    let extractedBytes = 0
+    for (let index = 0; index < count; index += 1) {
+        if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) {
+            throw codedError("invalid_request", "插件包目录损坏")
+        }
+        const method = buffer.readUInt16LE(cursor + 10)
+        const compressedSize = buffer.readUInt32LE(cursor + 20)
+        const uncompressedSize = buffer.readUInt32LE(cursor + 24)
+        const nameLength = buffer.readUInt16LE(cursor + 28)
+        const extraLength = buffer.readUInt16LE(cursor + 30)
+        const commentLength = buffer.readUInt16LE(cursor + 32)
+        const localOffset = buffer.readUInt32LE(cursor + 42)
+        const nameEnd = cursor + 46 + nameLength
+        if (nameEnd > buffer.length) throw codedError("invalid_request", "插件包目录损坏")
+        const rawName = buffer.subarray(cursor + 46, nameEnd).toString("utf8")
+        const name = rawName.replace(/\\/g, "/")
+        cursor = nameEnd + extraLength + commentLength
+        if (
+            !name ||
+            name.startsWith("/") ||
+            /^[a-zA-Z]:/.test(name) ||
+            name.includes("\0") ||
+            name.split("/").some((segment) => segment === "..")
+        ) {
+            throw codedError("invalid_request", "插件包包含非法路径")
+        }
+        if (name.endsWith("/")) continue
+        if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff) {
+            throw codedError("invalid_request", "不支持 ZIP64 插件包")
+        }
+        if (uncompressedSize > MAX_EXTRACTED_BYTES - extractedBytes) {
+            throw codedError("too_large", "插件包解压后过大")
+        }
+        if (
+            localOffset + 30 > buffer.length ||
+            buffer.readUInt32LE(localOffset) !== 0x04034b50
+        ) {
+            throw codedError("invalid_request", "插件包文件头损坏")
+        }
+        const localNameLength = buffer.readUInt16LE(localOffset + 26)
+        const localExtraLength = buffer.readUInt16LE(localOffset + 28)
+        const dataStart = localOffset + 30 + localNameLength + localExtraLength
+        const dataEnd = dataStart + compressedSize
+        if (dataEnd > buffer.length) throw codedError("invalid_request", "插件包文件数据损坏")
+        const compressed = buffer.subarray(dataStart, dataEnd)
+        let data
+        if (method === 0) data = compressed
+        else if (method === 8) {
+            data = zlib.inflateRawSync(compressed, { maxOutputLength: uncompressedSize || 1 })
+        } else {
+            throw codedError("invalid_request", "插件包使用了不支持的压缩方式")
+        }
+        if (data.length !== uncompressedSize) {
+            throw codedError("invalid_request", "插件包文件大小不一致")
+        }
+        extractedBytes += data.length
+        const target = path.resolve(destination, name)
+        if (!target.startsWith(destination + path.sep)) {
+            throw codedError("invalid_request", "插件包包含非法路径")
+        }
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, data, { mode: 0o644 })
+    }
+}
+
+function findPackageRoot(directory) {
+    if (fs.statSync(path.join(directory, "plugin.json"), { throwIfNoEntry: false })?.isFile()) {
+        return directory
+    }
+    const candidates = fs
+        .readdirSync(directory, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && entry.name !== "__MACOSX")
+        .map((entry) => path.join(directory, entry.name))
+        .filter((entry) =>
+            fs.statSync(path.join(entry, "plugin.json"), { throwIfNoEntry: false })?.isFile(),
+        )
+    if (candidates.length !== 1) {
+        throw codedError("invalid_request", "插件包必须包含唯一的 plugin.json")
+    }
+    return candidates[0]
+}
+
+async function installPlugin(urlValue) {
+    const value = typeof urlValue === "string" ? urlValue.trim() : ""
+    if (!value || value.length > 2048) throw codedError("invalid_request", "插件下载地址无效")
+    let url
+    try {
+        url = new URL(value)
+    } catch {
+        throw codedError("invalid_request", "插件下载地址无效")
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+        throw codedError("invalid_request", "插件下载地址必须使用 HTTP 或 HTTPS")
+    }
+    if (!userDir) throw codedError("unavailable", "插件目录不可用")
+    fs.mkdirSync(userDir, { recursive: true })
+    let response
+    try {
+        response = await fetch(url, {
+            signal: AbortSignal.timeout(30_000),
+            redirect: "follow",
+        })
+    } catch {
+        throw codedError("failed", "插件下载失败，请检查网络")
+    }
+    if (!response.ok) throw codedError("failed", `插件下载失败（HTTP ${response.status}）`)
+    const length = Number(response.headers.get("content-length") || 0)
+    if (length > MAX_PACKAGE_BYTES) throw codedError("too_large", "插件包过大")
+    const buffer = Buffer.from(await response.arrayBuffer())
+    if (buffer.length > MAX_PACKAGE_BYTES) throw codedError("too_large", "插件包过大")
+
+    const stagingRoot = path.join(userDir, `.install-${process.pid}-${Date.now()}`)
+    let installedId
+    try {
+        extractZip(buffer, stagingRoot)
+        const source = findPackageRoot(stagingRoot)
+        const manifest = readManifest(source)
+        const current = records.get(manifest.id)
+        if (current) unload(current)
+        const target = path.join(userDir, manifest.id)
+        const backup = path.join(userDir, `.backup-${manifest.id}-${Date.now()}`)
+        let moved = false
+        if (fs.existsSync(target)) {
+            fs.renameSync(target, backup)
+            moved = true
+        }
+        try {
+            fs.cpSync(source, target, { recursive: true, force: true })
+        } catch (error) {
+            fs.rmSync(target, { recursive: true, force: true })
+            if (moved) fs.renameSync(backup, target)
+            throw error
+        }
+        fs.rmSync(backup, { recursive: true, force: true })
+        installedId = manifest.id
+    } finally {
+        fs.rmSync(stagingRoot, { recursive: true, force: true })
+    }
+    await refresh()
+    return {
+        plugin: records.get(installedId) ? publicInfo(records.get(installedId)) : undefined,
+        userDirectory: userDir,
+    }
 }
 
 function publicInfo(record) {
@@ -204,7 +330,9 @@ function publicInfo(record) {
         description: record.description,
         author: record.author,
         capabilities: record.capabilities,
-        builtin: record.builtin,
+        account: record.account
+            ? { title: record.account.title, description: record.account.description }
+            : undefined,
         enabled: record.enabled,
         status: record.status,
         error: record.error,
@@ -215,7 +343,6 @@ function listResult() {
     return {
         plugins: [...records.values()].map(publicInfo),
         userDirectory: userDir,
-        builtinDirectory: builtinDir,
     }
 }
 
@@ -499,7 +626,7 @@ async function refresh() {
             author: manifest.author,
             capabilities: manifest.capabilities,
             settings: manifest.settings,
-            builtin: false,
+            account: manifest.account,
             enabled: !state.disabled.has(manifest.id),
         })
         if (changed || (record.enabled && record.status === "disabled")) loads.push(loadRecord(record))
@@ -542,6 +669,19 @@ async function readUi(pluginId) {
     return { source }
 }
 
+async function readAccountUi(pluginId) {
+    await refresh()
+    const record = records.get(pluginId)
+    if (!record) throw codedError("not_found", "插件不存在")
+    if (!record.enabled) throw codedError("unavailable", "插件已禁用")
+    if (!record.account?.uiPath) throw codedError("invalid_request", "插件未提供账号界面")
+    const source = fs.readFileSync(record.account.uiPath, "utf8")
+    if (Buffer.byteLength(source) > MAX_PLUGIN_BYTES) {
+        throw codedError("too_large", "插件账号界面过大")
+    }
+    return { source }
+}
+
 async function dispatch(message) {
     if (!message || !Number.isSafeInteger(message.id) || message.id < 0) return
     try {
@@ -555,6 +695,10 @@ async function dispatch(message) {
             result = await reload(String(message.pluginId || ""))
         } else if (message.method === "read_ui") {
             result = await readUi(String(message.pluginId || ""))
+        } else if (message.method === "read_account_ui") {
+            result = await readAccountUi(String(message.pluginId || ""))
+        } else if (message.method === "install") {
+            result = await installPlugin(message.params?.url)
         } else if (message.method === "call") {
             await refresh()
             const record = records.get(String(message.pluginId || ""))
@@ -578,7 +722,6 @@ async function dispatch(message) {
 
 async function run() {
     readState()
-    seedPresetPlugins()
     await refresh()
     const utf8 = new TextDecoder("utf-8", { fatal: true })
     let buffer = ""

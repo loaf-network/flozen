@@ -371,7 +371,10 @@ onBeforeUnmount(() => {
                         <LogIn :size="20" :stroke-width="1.5" />
                     </template>
                     <template #action>
-                        <AppButton variant="primary" @click="router.push('/app/settings/ncm')">
+                        <AppButton
+                            variant="primary"
+                            @click="router.push('/app/settings/plugins?account=netease')"
+                        >
                             去登录
                         </AppButton>
                     </template>

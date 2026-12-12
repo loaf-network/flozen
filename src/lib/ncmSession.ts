@@ -1,5 +1,5 @@
 import { getNcmAccount, type UserProfile } from "./api/ncm"
-import { ncmSession, saveNcmSession } from "./store"
+import { saveNcmSession } from "./store"
 
 async function verifyNcmCookie(cookie: string): Promise<UserProfile | null> {
     const res = await getNcmAccount(cookie)
@@ -8,16 +8,9 @@ async function verifyNcmCookie(cookie: string): Promise<UserProfile | null> {
     return profile && Number.isSafeInteger(profile.userId) && profile.userId > 0 ? profile : null
 }
 
-export async function signInNcm(cookie: string, current: () => boolean) {
-    const previousCookie = ncmSession.cookie
-    const profile = await verifyNcmCookie(cookie)
-    if (!profile || !current()) return null
-    return (await saveNcmSession(cookie, profile, previousCookie)) ? profile : null
-}
-
 let refresh: { cookie: string; promise: Promise<UserProfile | null> } | undefined
 
-// 启动、引导与账号页复用同一次校验；只有明确为游客才清除会话，网络失败不退出。
+// 启动时复用同一次校验；只有明确为游客才清除会话，网络失败不退出。
 export function refreshNcmSession(cookie: string): Promise<UserProfile | null> {
     if (refresh?.cookie === cookie) return refresh.promise
     const promise = verifyNcmCookie(cookie).then(async (profile) => {

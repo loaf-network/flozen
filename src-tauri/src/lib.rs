@@ -171,6 +171,10 @@ pub fn run() {
             plugin_runtime::plugin_call,
             #[cfg(desktop)]
             plugin_runtime::plugin_read_ui,
+            #[cfg(desktop)]
+            plugin_runtime::plugin_read_account_ui,
+            #[cfg(desktop)]
+            plugin_runtime::plugin_install,
             #[cfg(not(desktop))]
             ncm_request,
             #[cfg(target_os = "windows")]

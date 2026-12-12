@@ -97,7 +97,6 @@ struct PluginPaths {
     node: PathBuf,
     script: PathBuf,
     temp: PathBuf,
-    builtin: PathBuf,
     user: PathBuf,
     state: PathBuf,
 }
@@ -123,16 +122,6 @@ impl PluginPaths {
         #[cfg(not(dev))]
         let script = script.ok()?;
 
-        let builtin = app
-            .path()
-            .resolve("ncm-worker/plugins", BaseDirectory::Resource);
-        #[cfg(dev)]
-        let builtin = builtin.ok().filter(|path| path.is_dir()).or_else(|| {
-            Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ncm-worker-runtime/plugins"))
-        });
-        #[cfg(not(dev))]
-        let builtin = builtin.ok()?;
-
         let user = app.path().app_data_dir().ok()?.join("plugins");
         let state = app.path().app_config_dir().ok()?.join("plugins.json");
         let temp = app.path().app_cache_dir().ok()?.join("plugin-host");
@@ -140,7 +129,6 @@ impl PluginPaths {
             node,
             script: script?,
             temp,
-            builtin: builtin?,
             user,
             state,
         })
@@ -165,7 +153,6 @@ impl PluginPaths {
             .env("TMPDIR", &self.temp)
             .env("TMP", &self.temp)
             .env("TEMP", &self.temp)
-            .env("FLOZEN_PLUGIN_BUILTIN_DIR", &self.builtin)
             .env("FLOZEN_PLUGIN_USER_DIR", &self.user)
             .env("FLOZEN_PLUGIN_STATE_FILE", &self.state)
             .env_remove("NODE_OPTIONS")
@@ -541,6 +528,43 @@ pub(super) async fn plugin_read_ui(
         None,
         None,
         Duration::from_secs(10),
+    )
+    .await
+    .map_err(|error| error.message())
+}
+
+#[tauri::command]
+pub(super) async fn plugin_read_account_ui(
+    state: State<'_, PluginRuntime>,
+    plugin_id: String,
+) -> Result<Value, String> {
+    send_job(
+        &state,
+        "read_account_ui",
+        Some(&plugin_id),
+        None,
+        None,
+        Duration::from_secs(10),
+    )
+    .await
+    .map_err(|error| error.message())
+}
+
+#[tauri::command]
+pub(super) async fn plugin_install(
+    state: State<'_, PluginRuntime>,
+    url: String,
+) -> Result<Value, String> {
+    if url.len() > 2048 {
+        return Err("invalid_request".to_string());
+    }
+    send_job(
+        &state,
+        "install",
+        None,
+        None,
+        Some(json!({ "url": url })),
+        Duration::from_secs(60),
     )
     .await
     .map_err(|error| error.message())

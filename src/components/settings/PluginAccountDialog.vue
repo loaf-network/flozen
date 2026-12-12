@@ -1,0 +1,142 @@
+<script setup lang="ts">
+import { nextTick, ref, watch } from "vue"
+import { Loader2, TriangleAlert } from "@lucide/vue"
+import { toast } from "vue-sonner"
+import AppSheet from "@/components/kit/AppSheet.vue"
+import { callPlugin, readPluginAccountUi } from "@/lib/plugins"
+import type { PluginInfo } from "@/lib/plugins"
+import {
+    clearPluginAccount,
+    getPluginAccount,
+    savePluginAccount,
+    type PluginAccount,
+    type PluginAccountInput,
+} from "@/lib/plugins/accounts"
+
+interface PluginAccountApi {
+    readonly plugin: Readonly<PluginInfo>
+    readonly container: HTMLElement
+    readonly account: PluginAccount | null
+    call<T = unknown>(action: string, params?: Record<string, unknown>): Promise<T>
+    saveAccount(input: PluginAccountInput): Promise<PluginAccount>
+    clearAccount(): Promise<void>
+    notify(message: string): void
+}
+
+interface AccountUiModule {
+    setup?: (api: PluginAccountApi) => unknown
+    default?: ((api: PluginAccountApi) => unknown) | { setup?: (api: PluginAccountApi) => unknown }
+}
+
+const props = defineProps<{ plugin: PluginInfo | null }>()
+const open = defineModel<boolean>({ default: false })
+
+const container = ref<HTMLElement>()
+const loading = ref(false)
+const error = ref("")
+let dispose: (() => void) | undefined
+let generation = 0
+
+function cleanup() {
+    generation += 1
+    try {
+        dispose?.()
+    } catch {
+        // 插件清理失败不应阻止关闭弹窗。
+    }
+    dispose = undefined
+    container.value?.replaceChildren()
+}
+
+async function mount() {
+    cleanup()
+    const plugin = props.plugin
+    if (!plugin?.account || !container.value) return
+    const current = ++generation
+    loading.value = true
+    error.value = ""
+    try {
+        await nextTick()
+        const source = await readPluginAccountUi(plugin.id)
+        if (!source.trim()) throw new Error("插件账号界面为空")
+        if (current !== generation || !container.value) return
+        const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }))
+        let module: AccountUiModule
+        try {
+            module = (await import(/* @vite-ignore */ url)) as AccountUiModule
+        } finally {
+            URL.revokeObjectURL(url)
+        }
+        if (current !== generation || !container.value) return
+        const setup =
+            typeof module.setup === "function"
+                ? module.setup
+                : typeof module.default === "function"
+                  ? module.default
+                  : module.default && typeof module.default.setup === "function"
+                    ? module.default.setup
+                    : null
+        if (!setup) throw new Error("账号界面必须导出 setup(api)")
+        const target = container.value
+        const api: PluginAccountApi = {
+            plugin: Object.freeze({ ...plugin }),
+            container: target,
+            account: getPluginAccount(plugin.id) ?? null,
+            call: <T = unknown,>(action: string, params: Record<string, unknown> = {}) =>
+                callPlugin<T>(plugin.id, action, params),
+            saveAccount: async (input) => {
+                const account = await savePluginAccount(plugin.id, input)
+                toast.success("账号信息已保存。")
+                return account
+            },
+            clearAccount: async () => {
+                await clearPluginAccount(plugin.id)
+                toast.success("已退出账号。")
+            },
+            notify: (message) => toast(message),
+        }
+        const result = await setup(api)
+        if (typeof result === "function") dispose = result as () => void
+    } catch (reason) {
+        if (current === generation) {
+            error.value = reason instanceof Error ? reason.message : String(reason)
+        }
+    } finally {
+        if (current === generation) loading.value = false
+    }
+}
+
+watch(
+    () => [open.value, props.plugin?.id] as const,
+    ([visible]) => {
+        if (visible) void mount()
+        else cleanup()
+    },
+)
+</script>
+
+<template>
+    <AppSheet
+        v-model="open"
+        :title="plugin?.account?.title || '插件账号'"
+        :description="plugin?.account?.description"
+        side="center"
+        :width="460"
+    >
+        <div
+            v-if="loading"
+            class="flex items-center justify-center gap-2 py-10 text-muted-foreground"
+        >
+            <Loader2 :size="16" class="animate-spin" />
+            <span class="text-[13px]">正在加载账号界面…</span>
+        </div>
+        <div
+            v-else-if="error"
+            class="flex flex-col items-center gap-2 py-10 text-center text-muted-foreground"
+        >
+            <TriangleAlert :size="20" />
+            <p class="text-[13px]">{{ error }}</p>
+        </div>
+        <div ref="container" class="plugin-account-ui" />
+    </AppSheet>
+</template>

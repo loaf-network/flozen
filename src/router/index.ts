@@ -42,11 +42,6 @@ const router = createRouter({
                     component: () => import("@/pages/settings/LNProfile.vue"),
                 },
                 {
-                    path: "settings/ncm",
-                    name: "settings-ncm",
-                    component: () => import("@/pages/settings/3RDAccount.vue"),
-                },
-                {
                     path: "settings/appearance",
                     name: "settings-appearance",
                     component: () => import("@/pages/settings/Appearance.vue"),

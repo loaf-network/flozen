@@ -2,6 +2,11 @@ export type PluginRuntime = "node" | "web"
 
 export type PluginIsolation = "shared" | "worker" | "process" | "web"
 
+export interface PluginAccountInfo {
+    title: string
+    description?: string
+}
+
 export interface PluginInfo {
     id: string
     name: string
@@ -13,7 +18,7 @@ export interface PluginInfo {
     description?: string
     author?: string
     capabilities: string[]
-    builtin: boolean
+    account?: PluginAccountInfo
     enabled: boolean
     status: "loaded" | "disabled" | "ready" | "error"
     error?: string
@@ -22,5 +27,4 @@ export interface PluginInfo {
 export interface PluginListResult {
     plugins: PluginInfo[]
     userDirectory: string
-    builtinDirectory: string
 }

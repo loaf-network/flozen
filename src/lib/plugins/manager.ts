@@ -14,7 +14,7 @@ const ISOLATION_LABEL: Record<PluginIsolation, string> = {
 }
 
 function emptyPluginList(): PluginListResult {
-    return { plugins: [], userDirectory: "", builtinDirectory: "" }
+    return { plugins: [], userDirectory: "" }
 }
 
 export function pluginLabel(plugin: Pick<PluginInfo, "name" | "version">): string {
@@ -62,9 +62,22 @@ export async function callPlugin<T = unknown>(
     return invoke<T>("plugin_call", { pluginId, action, params })
 }
 
+/** 从在线 ZIP 包安装或更新插件，返回安装后的插件信息。 */
+export async function installPlugin(url: string): Promise<{ plugin?: PluginInfo }> {
+    if (!isTauri()) throw new Error("在线安装仅在桌面应用中可用。")
+    return invoke<{ plugin?: PluginInfo }>("plugin_install", { url })
+}
+
 /** 读取 web 插件的入口源码，交给 WebView 运行时执行。 */
 export async function readPluginUi(pluginId: string): Promise<string> {
     if (!isTauri()) throw new Error("界面插件仅在桌面应用中可用。")
     const result = await invoke<{ source?: string }>("plugin_read_ui", { pluginId })
+    return typeof result.source === "string" ? result.source : ""
+}
+
+/** 读取插件声明的账号界面源码。 */
+export async function readPluginAccountUi(pluginId: string): Promise<string> {
+    if (!isTauri()) throw new Error("插件账号界面仅在桌面应用中可用。")
+    const result = await invoke<{ source?: string }>("plugin_read_account_ui", { pluginId })
     return typeof result.source === "string" ? result.source : ""
 }

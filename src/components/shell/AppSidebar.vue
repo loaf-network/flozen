@@ -188,7 +188,7 @@ function openPlaylist(id: number) {
                 :aria-label="
                     props.collapsed ? (profile ? '网易云账号设置' : '登录网易云音乐') : undefined
                 "
-                @click="router.push('/app/settings/ncm')"
+                @click="router.push('/app/settings/plugins?account=netease')"
             >
                 <span class="avatar" aria-hidden="true">
                     <img v-if="profile?.avatarUrl" :src="profile.avatarUrl" alt="" />

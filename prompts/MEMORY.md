@@ -8,7 +8,7 @@
 
 - `USER_INTERFACE.md` — UI 界面
 - `NCM_API.md` — 网易云音乐 API 文档
-- `PLUGIN_API.md` — 插件清单、隔离模式与 Provider 动作契约
+- `PLUGIN_API.md` — 插件清单、隔离模式、在线安装与账号界面契约
 
 ## 通用规则
 
@@ -32,7 +32,7 @@
 
 - vue-router v4，安装: `npm install vue-router@4 --legacy-peer-deps`
 - Tauri Store: `@tauri-apps/plugin-store` (npm) + `tauri-plugin-store` (Rust)
-- NCM API：桌面首选 Tauri `ncm_request` → 预置 `netease` 插件（可在插件页禁用/替换/删除）→ 单 plugin-host Node 进程（JSON-lines 标准输入输出）；浏览器或符合条件的公开读取降级才使用 `VITE_API_NCM_BASE`。
+- NCM API：桌面首选 Tauri `ncm_request` → 用户安装的外部 `netease` 插件（核心不内置，可从插件页在线安装或手动放入用户插件目录）→ 单 plugin-host Node 进程（JSON-lines 标准输入输出）；浏览器或符合条件的公开读取降级才使用 `VITE_API_NCM_BASE`。
 - NCM realIP：仅远程请求附加；自动获取使用国内 IP 接口（myip.ipip.net / uapis.cn），结果缓存于 Store，不阻塞请求。本地进程不使用该参数。
 - NCM 二维码登录: `/login/qr/key` → `/login/qr/create` → 轮询 `/login/qr/check`
 - NCM 用户信息: `getNcmAccount(cookie)`
@@ -42,8 +42,9 @@
 - NCM 听歌打卡: `ncmScrobble(id, sourceid, time)`（播放30秒后调用）/ `ncmSubmitPlayState(id, progress)`（每30秒提交播放状态，含 sessionId 会话追踪）
 - NCM API 字段名: 搜索结果使用 `ar`(artists) / `al`(album) / `dt`(duration)，不是 `artists` / `album` / `duration`
 - API 已模块化: `src/lib/api/request.ts`（通用 POST）+ `ncm.ts`（NCM Provider）+ `index.ts`（统一导出）
-- **插件系统（v1）**: `src-tauri/src/plugin_runtime.rs` 监督唯一 `plugin-host.cjs`；预置 `src-tauri/ncm-worker/plugins/netease` 首次启动复制到 `appData/Flozen/plugins/`，之后与普通用户插件完全等价，可禁用、替换或删除；`shared`/`worker`/`process` 为 Node 隔离模式，`web` 只做 UI，均非安全沙箱；清单与动作契约见 `prompts/PLUGIN_API.md`
-- NCM 包已从 `@neteasecloudmusicapienhanced/api` 迁移到 `@mf-creations/neteasecloudmusicapi@4.42.1`；插件宿主/管理页入口 `src/lib/plugins/` 与 `src/pages/settings/Plugins.vue`
+- **插件系统（v1）**: `src-tauri/src/plugin_runtime.rs` 监督唯一 `plugin-host.cjs`；插件目录为 `appData/Flozen/plugins/`，核心不内置业务插件，设置页支持从 ZIP URL 在线安装/更新；`shared`/`worker`/`process` 为 Node 隔离模式，`web` 只做 UI，均非安全沙箱；插件可声明 `account.ui`，账号弹窗由插件 ES module 渲染并通过宿主 API 读写 `flozen-plugin-accounts.json`
+- 网易云插件已迁出核心，开发位置固定为 `F:\flozen-plugins\flozen-plugin-netease`（`F:\flozen-plugins` 是本机全部 Flozen 插件的开发目录）；插件自带 `@mf-creations/neteasecloudmusicapi@4.42.1` 依赖，核心不再包含该 API 包
+- 插件管理入口 `src/lib/plugins/`、`src/lib/plugins/accounts.ts` 与 `src/pages/settings/Plugins.vue`；账号兼容投影在 `src/lib/store.ts`
 - Tauri 项目 JSON/Rust 文件不能有 BOM
 - PowerShell 不支持 `head`，用 `Select-Object -First N`
 - ESLint + Prettier: `eslint.config.js` (flat config) + `.prettierrc` (4 空格缩进)，`npm run lint` 纠错+格式化
@@ -66,18 +67,18 @@
 
 ## 工作总结
 
-### 2026-12-12 网易云插件去内置化
+### 2026-12-12 插件迁移与账号归属
 
-- **预置插件**：`src-tauri/ncm-worker/plugins/netease` 仅作为安装源，首次启动按 id/version 复制到 `appData/Flozen/plugins/`，安装记录写在 `.preset-seeded.json`；扫描只读用户目录，所有插件 `builtin: false`，可禁用、替换、删除（删除后不会在下次启动补装）；插件页不再锁定内置插件。
-- **Provider 来源**：删除前端内置 `NeteaseProvider`，`ProviderRegistry` 只从已启用且无错误的 Node 插件创建 `PluginProvider`；预置 `netease` 插件实现 `search`/`song_url`/`lyric` 动作（同时保留 `request` 兼容动作）。
-- **搜索切换**：搜索页读取并保存 `defaultProviderId`，可在已启用插件间切换；无音源时显示空状态并引导到设置 → 插件。
-- **账号核实**：`ncmCookie`/`ncmProfile` 仍由应用 Store 持有，`src-tauri/src/plugin_runtime.rs:433-452` 的 `ncm_request` 固定调用 `netease` 插件的 `request`；插件只代理 HTTP，不拥有账号数据或登录态。
-- **校验**：`npm run lint`、`npm run build` 通过；`scripts/ci/check-ncm-worker.cjs` 先 `npm run prepare:ncm-worker` 后 1 pass / 0 fail；最终提交包含本文件。
+- **网易云插件迁出**：核心删除 `src-tauri/ncm-worker/plugins/netease` 及 worker 依赖，插件迁至 `F:\flozen-plugins\flozen-plugin-netease`（版本 1.2.0，worker 隔离，自带 `@mf-creations/neteasecloudmusicapi@4.42.1`，支持打包为 ZIP）。
+- **在线安装**：`plugin-host.cjs` 新增 `install` 动作，从 HTTP/HTTPS ZIP URL 下载并解压到用户插件目录；限制 64MB 包、256MB 解压、10000 条目，按清单 id 备份替换。
+- **插件账号**：账号登录从 Flozen 设置页移除；插件通过 `account.ui` 提供 ES module 弹窗，宿主以 `saveAccount`/`clearAccount` 写入 `flozen-plugin-accounts.json`，账号数据不再归核心设置。
+- **Provider**：核心只从已启用的 Node 插件构造 `PluginProvider`，没有内置音源；搜索页仍保存 `defaultProviderId` 并在无音源时引导安装插件。
+- **校验**：`npm run lint`、`npm run build`、Windows `cargo check` 与 `check-ncm-worker.cjs` fixture 测试（1 pass / 0 fail）均通过；真实插件 ZIP 的安装与账号 UI 集成测试通过；外部插件仓库已提交 `13ae593`。README 已仅保留本体信息。
 
 ### 2026-12-12 主分支整合与体验优化
 
-- **本地网易云**：Node 24.19.0 / `@mf-creations/neteasecloudmusicapi` 4.42.1 通过单个 plugin-host 以 worker 线程隔离加载内置 `netease` 插件，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。关于页显示内置 NCM API 版本，直接读取插件依赖声明。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
-- **插件隔离**：内置 `netease` 插件由 `shared` 改为 `worker` 隔离，运行于 plugin-host 的 worker 线程；插件宿主管道与实际二维码生成测试通过，`npm run lint`、`npm run build` 通过。
+- **本地网易云（历史，已被插件迁移取代）**：当时 Node 24.19.0 / `@mf-creations/neteasecloudmusicapi` 4.42.1 通过单个 plugin-host 加载内置 `netease` 插件；现已迁出到 `F:\flozen-plugins`，核心不再打包该依赖，关于页已移除 NCM API 版本展示。单独 `cargo check` 前仍需 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。
+- **插件隔离（历史）**：`netease` 插件当年由 `shared` 改为 `worker` 隔离；当前插件迁移后仍使用 worker 模式，但插件源和依赖都在外部仓库。
 - **账号和首页**：共享配置快照和可观察会话；扫码逐次轮询，账号切换后丢弃旧结果。已登录用 `/recommend/resource`，访客用 `/personalized`。首页保留封面 Banner、听歌历史与推荐；侧栏提示脱离裁切且支持键盘焦点。
 - **搜索**：四榜默认横向并列为一排，窄窗仅榜单区域横向滚动；空搜索时并行加载，各取前 15 项，公开预览缓存 10 分钟。歌曲榜保留封面和歌手，热搜不显示封面，前三名用金、银蓝、铜区分。
 - **播放开销**：用 `timeupdate` 采样代替逐帧全局刷新，结构快照与小型进度对象分存；两处频谱共享采样，窗口隐藏或开启减少动态效果时停绘。11 秒合成测试：进度状态 660→44 次、全局 rAF 661→0、周期写 91,020→65 字节（JSON 载荷，非整机 CPU 或内存）。已恢复原版聚焦歌词；用 Chromium 测试数据确认字号、模糊、悬停、长句居中与手动滚动后恢复跟随。
@@ -99,13 +100,13 @@ src/
 ├── router/index.ts
 ├── pages/
 │   ├── Splash.vue               # 启动页（检查引导状态）
-│   ├── Landing.vue              # 首次引导（扫码/Cookie）
+│   ├── Landing.vue              # 首次引导欢迎页（无账号登录）
 │   ├── Home.vue                 # 首页（Banner + 听歌历史 + 发现内容）
 │   ├── Player.vue               # 全屏播放页（流体背景，受保护）
 │   ├── Search.vue               # 搜索（建议/热搜/网格列表/无限滚动）
 │   ├── Settings.vue             # 设置入口
 │   ├── PlaylistDetail.vue       # 歌单列表 + 详情
-│   └── settings/                # LNProfile, 3RDAccount, Appearance, Privacy, Toolbox, About, Plugins
+│   └── settings/                # LNProfile, Appearance, Privacy, Toolbox, About, Plugins
 ├── components/
 │   ├── kit/                     # 自研设计系统（20 个组件）
 │   ├── shell/                   # AppLayout / TitleBar / AppSidebar / CommandPalette
@@ -131,13 +132,13 @@ src/
 │   └── utils.ts
 src-tauri/
 ├── src/plugin_runtime.rs        # 单 plugin-host 监督器
-└── ncm-worker/                  # plugin-host.cjs + worker/process entry + 预置 netease 插件源
+└── ncm-worker/                  # plugin-host.cjs + worker/process entry（不含业务插件源）
 ```
 
 ### 路由
 
 - `/` → Splash（检查 onboarded → /landing 或 /app）
-- `/landing` → 登录引导（扫码/Cookie，可跳过）
+- `/landing` → 首次引导欢迎页（无账号登录，可开始使用）
 - `/player` → **播放页**（独立全屏覆盖层）
 - `/app` → AppLayout
     - `/app` → Home（含发现内容）
@@ -147,7 +148,6 @@ src-tauri/
     - `/app/playlists/:id` → 歌单详情
     - `/app/settings` → Settings 列表
     - `/app/settings/loaf` → Loaf Network 账号
-    - `/app/settings/ncm` → 网易云账号
     - `/app/settings/appearance` → 外观
     - `/app/settings/privacy` → 隐私
     - `/app/settings/toolbox` → 工具箱
@@ -164,13 +164,14 @@ src-tauri/
 
 ### Store 字段
 
-- 基础：`onboarded`, `theme`, `ncmCookie`, `ncmProfile` (UserProfile), `defaultProviderId`, `realIP`, `fluidBg`
+- 基础：`onboarded`, `theme`, `ncmCookie`, `ncmProfile` (UserProfile，兼容投影), `defaultProviderId`, `realIP`, `fluidBg`
+- 账号：插件账号独立保存在 `flozen-plugin-accounts.json` 的 `accounts` 键；`ncmSession` 只读投影 `netease` 账号，旧 `flozen-config.json` 的账号首次读取时迁移。
 - 外观：`accent`（AccentId）、`glass`、`motion`、`density`（comfortable/compact）、`sidebarCollapsed`、`customCss`、`customJs`
 - `theme` 的**唯一权威源是 Tauri Store**；`localStorage["flozen-theme"]` 与 `flozen-appearance` 仅作首帧同步缓存，读写统一走 `store.ts`。
 
 ### 已知问题（2026-12-05 重写后）
 
-- 未登录点击歌曲会跳 `/app/settings/ncm` 登录页（登录拦截），登录态下的实际播放链路尚未走查。
+- 未安装网易云插件时，播放/歌单等 NCM 兼容功能会提示不可用；账号需在设置 → 插件中通过插件账号弹窗登录。
 - Player 页在有歌词/流体背景/真实封面时的 800×600 布局尚未验证（需登录播放）。
 - SongRow 已支持上下键跨行、Home/End、L 喜欢、Shift+F10/右键菜单；焦点环与更多快捷键仍可继续打磨。
 - 浏览器直开 Vite（非 Tauri）时 `@tauri-apps/plugin-store` 不可用，配置读取报错；仅用于 UI 预览。

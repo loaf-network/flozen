@@ -857,7 +857,7 @@ async function checkLoginBeforePlay(song?: SearchSong): Promise<boolean> {
             // 延迟跳转登录页，让用户看到提示
             if (loginRedirectTimer) clearTimeout(loginRedirectTimer)
             loginRedirectTimer = setTimeout(() => {
-                router.push("/app/settings/ncm")
+                router.push("/app/settings/plugins?account=netease")
             }, 1500)
             return false
         }

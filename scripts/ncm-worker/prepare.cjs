@@ -43,16 +43,6 @@ const sourceDir = path.join(tauriDir, "ncm-worker")
 const runtimeDir = path.join(tauriDir, "ncm-worker-runtime")
 const binariesDir = path.join(tauriDir, "binaries")
 const cacheDir = path.join(binariesDir, ".ncm-cache")
-const installArgs = [
-    "ci",
-    "--omit=dev",
-    "--ignore-scripts",
-    "--no-bin-links",
-    "--install-strategy=hoisted",
-    "--no-audit",
-    "--no-fund",
-    "--prefer-offline",
-]
 
 function run(command, args, cwd) {
     const result = spawnSync(command, args, { cwd, stdio: "inherit" })
@@ -208,93 +198,29 @@ function sourceFiles() {
     return files.sort((left, right) => left.path.localeCompare(right.path))
 }
 
-function workerInputs() {
-    const manifest = fs.readFileSync(path.join(sourceDir, "package.json"))
-    const lock = fs.readFileSync(path.join(sourceDir, "package-lock.json"))
-    const files = sourceFiles()
-    const { packages } = JSON.parse(lock)
-    if (!packages) throw new Error("The worker requires an npm lockfile with package metadata")
-    for (const [name, metadata] of Object.entries(packages)) {
-        if (!name || metadata.dev) continue
-        // The same lock must be installable on the build host for either target architecture.
-        if (
-            !metadata.integrity ||
-            metadata.link ||
-            metadata.hasInstallScript ||
-            metadata.os ||
-            metadata.cpu ||
-            metadata.libc
-        ) {
-            throw new Error(
-                `Worker dependency ${name} is not a locked, platform-independent package`,
-            )
-        }
-    }
-    const digest = createHash("sha256")
-        .update(JSON.stringify(installArgs))
-        .update(manifest)
-        .update("\0")
-        .update(lock)
-    for (const file of files) digest.update("\0").update(file.path).update("\0").update(file.bytes)
-    return { manifest, lock, files, key: digest.digest("hex") }
-}
-
-function installWorker(inputs, license, temp) {
-    const stamp = path.join(cacheDir, "worker-deps")
-    const hasModulesDir = (dir) =>
-        fs.statSync(path.join(dir, "node_modules"), { throwIfNoEntry: false })?.isDirectory()
-    const dependenciesUpToDate =
-        readIfPresent(stamp)?.toString() === inputs.key && hasModulesDir(runtimeDir)
-    const output = dependenciesUpToDate ? runtimeDir : path.join(temp, "worker")
-    const resources = [
-        ...inputs.files.map((file) => [file.path, file.bytes]),
-        ["node-LICENSE.txt", fs.readFileSync(license)],
-    ]
-    if (!dependenciesUpToDate) {
-        const npm = process.env.npm_execpath
-        if (!npm) throw new Error("Run npm run prepare:ncm-worker to install worker dependencies")
-        fs.mkdirSync(output)
-        fs.writeFileSync(path.join(output, "package.json"), inputs.manifest)
-        fs.writeFileSync(path.join(output, "package-lock.json"), inputs.lock)
-        run(process.execPath, [npm, ...installArgs], output)
-        if (!hasModulesDir(output)) throw new Error("npm ci did not produce worker node_modules")
-        // Keep package metadata and licenses inside dependencies; omit the installer inputs and npm's receipt.
-        for (const file of [
-            "package.json",
-            "package-lock.json",
-            "node_modules/.package-lock.json",
-        ]) {
-            fs.rmSync(path.join(output, file), { force: true })
-        }
-    }
-    for (const [name, bytes] of resources) {
-        const destination = path.join(output, name)
-        if (readIfPresent(destination)?.equals(bytes)) continue
-        const staged = path.join(temp, name)
-        fs.mkdirSync(path.dirname(staged), { recursive: true })
-        fs.writeFileSync(staged, bytes)
+function installWorker(files, license, temp) {
+    const output = path.join(temp, "worker")
+    fs.mkdirSync(output)
+    for (const file of files) {
+        const destination = path.join(output, file.path)
         fs.mkdirSync(path.dirname(destination), { recursive: true })
-        fs.renameSync(staged, destination)
+        fs.writeFileSync(destination, file.bytes)
     }
-    if (dependenciesUpToDate) {
-        console.log("[ncm-worker] Reusing locked worker dependencies")
-    } else {
-        fs.rmSync(runtimeDir, { recursive: true, force: true })
-        fs.renameSync(output, runtimeDir)
-        fs.writeFileSync(stamp, inputs.key)
-    }
+    fs.writeFileSync(path.join(output, "node-LICENSE.txt"), fs.readFileSync(license))
+    fs.rmSync(runtimeDir, { recursive: true, force: true })
+    fs.renameSync(output, runtimeDir)
 }
 
 async function main() {
     const target = targetTriple()
     if (!Object.hasOwn(releases, target))
         throw new Error(`No pinned Node runtime for Rust target ${target}`)
-    const inputs = workerInputs()
+    const files = sourceFiles()
     fs.mkdirSync(cacheDir, { recursive: true })
     const temp = fs.mkdtempSync(path.join(binariesDir, ".ncm-prepare-"))
     try {
         const license = await prepareNode(target, releases[target], temp)
-        installWorker(inputs, license, temp)
+        installWorker(files, license, temp)
         console.log(`[ncm-worker] Runtime ready for ${target}`)
     } finally {
         fs.rmSync(temp, { recursive: true, force: true })

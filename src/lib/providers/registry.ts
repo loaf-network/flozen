@@ -9,8 +9,8 @@ function isNodePlugin(plugin: PluginInfo): boolean {
 /**
  * 所有音乐 Provider 的注册表。
  *
- * Provider 只能来自已启用的 Node 插件；应用不再内置任何音源，预置网易云
- * 插件首次启动会复制到用户插件目录，和第三方插件一样可被禁用与切换。注册表
+ * Provider 只能来自已启用的 Node 插件；应用不再内置任何音源。网易云插件
+ * 从外部插件目录加载，和第三方插件一样可被禁用与切换。注册表
  * 只保存轻量 Provider 适配器，真正启停与运行实例由 plugin-host 管理。
  */
 export class ProviderRegistry {

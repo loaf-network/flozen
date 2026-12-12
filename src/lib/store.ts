@@ -1,7 +1,15 @@
 import { load } from "@tauri-apps/plugin-store"
-import { reactive, readonly, shallowRef } from "vue"
+import { reactive, readonly } from "vue"
 import type { UserProfile } from "./api"
 import { applyCustomCss, applyCustomJs } from "./customize"
+import {
+    clearPluginAccount,
+    getPluginAccount,
+    loadPluginAccounts,
+    pluginAccounts,
+    pluginAccountsReady,
+    savePluginAccount,
+} from "./plugins/accounts"
 
 /** 主题模式：深色 / 浅色 / 跟随系统 */
 export type ThemeMode = "dark" | "light" | "auto"
@@ -38,25 +46,23 @@ type Config = typeof DEFAULTS
 
 /* ─── 配置与账号会话 ─── */
 
-const account = shallowRef({ ready: false, cookie: "", profile: null as UserProfile | null })
-
+/**
+ * 兼容层：核心应用的部分网易云兼容功能读取 ncmSession，但账号的真实来源
+ * 是插件账号存储（插件账号弹窗写入）。这里只做只读投影，不提供登录入口。
+ */
 export const ncmSession = readonly(
     reactive({
         get ready() {
-            return account.value.ready
+            return pluginAccountsReady.value
         },
         get cookie() {
-            return account.value.cookie
+            return pluginAccounts.value.netease?.credentials?.cookie ?? ""
         },
         get profile() {
-            return account.value.profile
+            return (pluginAccounts.value.netease?.profile as UserProfile | undefined) ?? null
         },
     }),
 )
-
-function publishSession(config: Config) {
-    account.value = { ready: true, cookie: config.ncmCookie, profile: config.ncmProfile }
-}
 
 let store: ReturnType<typeof load> | undefined
 let config: Promise<Config> | undefined
@@ -71,6 +77,7 @@ function getStore() {
 
 async function readConfig(): Promise<Config> {
     const s = await getStore()
+    await loadPluginAccounts()
     // 一次 IPC 读取快照，后续各页面共享同一次初始化与内存缓存。
     const entries = new Map(await s.entries<Config[keyof Config]>())
     const result = { ...DEFAULTS }
@@ -78,22 +85,34 @@ async function readConfig(): Promise<Config> {
         const val = entries.get(key)
         if (val !== undefined) Object.assign(result, { [key]: val })
     }
-    result.ncmCookie = typeof result.ncmCookie === "string" ? result.ncmCookie.trim() : ""
-    if (!result.ncmCookie || !(Number(result.ncmProfile?.userId) > 0)) result.ncmProfile = null
-    publishSession(result)
+    // 旧版本把账号写在 flozen-config.json；首次启动时迁移到插件账号存储。
+    const legacyCookie = typeof result.ncmCookie === "string" ? result.ncmCookie.trim() : ""
+    const legacyProfile = legacyCookie ? result.ncmProfile : null
+    if (legacyCookie && legacyProfile && !getPluginAccount("netease")) {
+        await savePluginAccount("netease", {
+            displayName: legacyProfile.nickname,
+            profile: { ...legacyProfile },
+            credentials: { cookie: legacyCookie },
+        })
+    }
     return result
 }
 
 function getConfig() {
     return (config ??= readConfig().catch((error) => {
         config = undefined
-        if (!account.value.ready) account.value = { ...account.value, ready: true }
         throw error
     }))
 }
 
 export async function loadConfig(): Promise<Config> {
-    return { ...(await getConfig()) }
+    const current = await getConfig()
+    const account = getPluginAccount("netease")
+    return {
+        ...current,
+        ncmCookie: account?.credentials?.cookie ?? "",
+        ncmProfile: (account?.profile as UserProfile | undefined) ?? null,
+    }
 }
 
 function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
@@ -120,28 +139,24 @@ export function saveConfig<K extends Exclude<keyof Config, "ncmCookie" | "ncmPro
 }
 
 // 资料与凭据成对发布；后台校验不得覆盖已切换或退出的会话。
-export function saveNcmSession(
+export async function saveNcmSession(
     cookie: string,
     profile: UserProfile | null,
     expectedCookie?: string,
-) {
+): Promise<boolean> {
+    const currentCookie = ncmSession.cookie
+    if (expectedCookie !== undefined && currentCookie !== expectedCookie) return false
     const nextCookie = profile ? cookie.trim() : ""
-    const nextProfile = nextCookie ? profile : null
-    return enqueueWrite(async () => {
-        const current = await getConfig()
-        if (expectedCookie !== undefined && current.ncmCookie !== expectedCookie) return false
-        const cookieChanged = current.ncmCookie !== nextCookie
-        const profileChanged = JSON.stringify(current.ncmProfile) !== JSON.stringify(nextProfile)
-        if (!cookieChanged && !profileChanged) return true
-        const s = await getStore()
-        if (cookieChanged) await s.set("ncmCookie", nextCookie)
-        if (profileChanged) await s.set("ncmProfile", nextProfile)
-        await s.save()
-        current.ncmCookie = nextCookie
-        current.ncmProfile = nextProfile
-        publishSession(current)
+    if (!nextCookie || !profile) {
+        await clearPluginAccount("netease")
         return true
+    }
+    await savePluginAccount("netease", {
+        displayName: profile.nickname,
+        profile: { ...profile },
+        credentials: { cookie: nextCookie },
     })
+    return true
 }
 
 /* ─── 主题（单一数据源） ─── */

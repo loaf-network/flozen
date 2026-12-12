@@ -66,7 +66,6 @@ export class PluginProvider implements MusicProvider {
     readonly id: string
     readonly name: string
     readonly version: string
-    readonly builtin = false
     readonly capabilities: ReadonlyArray<string>
 
     constructor(info: PluginInfo) {

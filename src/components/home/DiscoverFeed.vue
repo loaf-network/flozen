@@ -54,13 +54,16 @@ const statusText = computed(() => {
         </SectionHeader>
 
         <p v-if="audience === 'guest'" class="t-body recommendation-note">
-            <RouterLink to="/app/settings/ncm">登录网易云音乐</RouterLink>，查看你的每日推荐。
+            <RouterLink to="/app/settings/plugins?account=netease">登录网易云音乐</RouterLink
+            >，查看你的每日推荐。
         </p>
 
         <div role="status" :class="statusText ? 't-body recommendation-status' : 'sr-only'">
             {{ statusText || (busy ? "正在刷新推荐歌单…" : "已加载推荐歌单。") }}
             <template v-if="status === 'error' && audience === 'account'">
-                登录过期时，请到<RouterLink to="/app/settings/ncm">账号设置</RouterLink>重新登录。
+                登录过期时，请到<RouterLink to="/app/settings/plugins?account=netease"
+                    >账号设置</RouterLink
+                >重新登录。
             </template>
         </div>
 
