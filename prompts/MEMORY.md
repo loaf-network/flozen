@@ -67,6 +67,12 @@
 
 ## 工作总结
 
+### 2026-12-13 插件宿主、账号与界面修复
+
+- **插件宿主**：`ncm-worker` / `ncm-worker-runtime` 统一更名为 `plugin-host` / `plugin-host-runtime`；脚本与 CI 路径同步，宿主启动时清理旧预置插件和遗留 `netease` 账号。
+- **账号与菜单**：修复插件账号弹窗容器晚挂载导致的空白；`AppMenu` 改 Teleport + fixed 定位，解决设置页下拉挤压布局；删除旧 `.env`、`.claude`、`CLAUDE.md` 与配置旧账号字段。
+- **弹窗与歌词**：`AppSheet` 改为 transform/opacity 位移缩放过渡；外文歌词去除固定行高，恢复自然行距并放大字号，非聚焦模糊保持 Apple Music 风格 `5px`。
+
 ### 2026-12-12 插件迁移与账号归属
 
 - **网易云插件迁出**：核心删除 `src-tauri/plugin-host/plugins/netease` 及 worker 依赖，插件迁至 `F:\flozen-plugins\flozen-plugin-netease`（版本 1.2.0，worker 隔离，自带 `@mf-creations/neteasecloudmusicapi@4.42.1`，支持打包为 ZIP）。

@@ -477,10 +477,10 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 4px;
+    gap: 6px;
     width: 100%;
     min-height: 66px;
-    padding: 6px 0;
+    padding: 10px 0;
     color: color-mix(in srgb, var(--media-fg) 42%, transparent);
     text-align: start;
     overflow-wrap: anywhere;
@@ -504,37 +504,38 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         font-size 0.36s var(--ease-out);
 }
 .line-text {
-    font-size: clamp(18px, 2.6vw, 26px);
+    font-size: clamp(20px, 2.75vw, 28px);
     font-weight: 600;
-    line-height: 1.45;
+    line-height: 1.55;
     letter-spacing: -0.006em;
     text-wrap: pretty;
 }
 .line-translation {
     max-width: 100%;
-    color: color-mix(in srgb, var(--media-fg) 62%, transparent);
-    font-size: clamp(13px, 1.35vw, 15px);
+    color: color-mix(in srgb, var(--media-fg) 64%, transparent);
+    font-size: clamp(14px, 1.45vw, 16px);
     font-weight: 400;
     line-height: 1.55;
     letter-spacing: 0.015em;
-    opacity: 0.88;
+    opacity: 0.9;
     text-wrap: pretty;
 }
 .l--active {
     color: var(--media-fg);
     filter: none;
+    padding: 12px 0;
 }
 .l--active .line-text {
     filter: blur(0px);
-    font-size: clamp(26px, 3.8vw, 38px);
+    font-size: clamp(28px, 4vw, 40px);
     font-weight: 700;
     line-height: 1.4;
     letter-spacing: 0;
 }
 .l--active .line-translation {
-    color: color-mix(in srgb, var(--media-fg) 76%, transparent);
+    color: color-mix(in srgb, var(--media-fg) 78%, transparent);
     filter: blur(0px);
-    font-size: clamp(14px, 1.55vw, 16px);
+    font-size: clamp(15px, 1.7vw, 17px);
     line-height: 1.45;
     letter-spacing: 0.01em;
 }
@@ -579,22 +580,25 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     }
     .line {
         min-height: 56px;
-        padding: 4px 0;
+        padding: 6px 0;
     }
     .lyrics--translated .line {
         min-height: 0;
     }
     .line-text {
-        font-size: clamp(17px, 2.4vw, 23px);
+        font-size: clamp(18px, 2.5vw, 24px);
     }
     .line-translation {
-        font-size: 13px;
+        font-size: 14px;
+    }
+    .l--active {
+        padding: 8px 0;
     }
     .l--active .line-text {
-        font-size: clamp(24px, 3.4vw, 32px);
+        font-size: clamp(26px, 3.6vw, 34px);
     }
     .l--active .line-translation {
-        font-size: 14px;
+        font-size: 15px;
     }
 }
 
