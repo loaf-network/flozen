@@ -42,7 +42,7 @@
 - NCM 听歌打卡: `ncmScrobble(id, sourceid, time)`（播放30秒后调用）/ `ncmSubmitPlayState(id, progress)`（每30秒提交播放状态，含 sessionId 会话追踪）
 - NCM API 字段名: 搜索结果使用 `ar`(artists) / `al`(album) / `dt`(duration)，不是 `artists` / `album` / `duration`
 - API 已模块化: `src/lib/api/request.ts`（通用 POST）+ `ncm.ts`（NCM Provider）+ `index.ts`（统一导出）
-- **插件系统（v1）**: `src-tauri/src/plugin_runtime.rs` 监督唯一 `plugin-host.cjs`；内置 `src-tauri/ncm-worker/plugins/netease`，用户插件在 `appData/Flozen/plugins/`；`shared`/`worker`/`process` 为 Node 隔离模式，`web` 只做 UI，均非安全沙箱；清单与动作契约见 `prompts/PLUGIN_API.md`
+- **插件系统（v1）**: `src-tauri/src/plugin_runtime.rs` 监督唯一 `plugin-host.cjs`；内置 `src-tauri/ncm-worker/plugins/netease` 使用 `worker` 隔离，用户插件在 `appData/Flozen/plugins/`；`shared`/`worker`/`process` 为 Node 隔离模式，`web` 只做 UI，均非安全沙箱；清单与动作契约见 `prompts/PLUGIN_API.md`
 - NCM 包已从 `@neteasecloudmusicapienhanced/api` 迁移到 `@mf-creations/neteasecloudmusicapi@4.42.1`；插件宿主/管理页入口 `src/lib/plugins/` 与 `src/pages/settings/Plugins.vue`
 - Tauri 项目 JSON/Rust 文件不能有 BOM
 - PowerShell 不支持 `head`，用 `Select-Object -First N`
@@ -68,7 +68,8 @@
 
 ### 2026-12-12 主分支整合与体验优化
 
-- **本地网易云**：Node 24.19.0 / `@mf-creations/neteasecloudmusicapi` 4.42.1 通过单个 plugin-host 按需加载内置 `netease` 插件，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。关于页显示内置 NCM API 版本，直接读取插件依赖声明。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
+- **本地网易云**：Node 24.19.0 / `@mf-creations/neteasecloudmusicapi` 4.42.1 通过单个 plugin-host 以 worker 线程隔离加载内置 `netease` 插件，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。关于页显示内置 NCM API 版本，直接读取插件依赖声明。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
+- **插件隔离**：内置 `netease` 插件由 `shared` 改为 `worker` 隔离，运行于 plugin-host 的 worker 线程；插件宿主管道与实际二维码生成测试通过，`npm run lint`、`npm run build` 通过。
 - **账号和首页**：共享配置快照和可观察会话；扫码逐次轮询，账号切换后丢弃旧结果。已登录用 `/recommend/resource`，访客用 `/personalized`。首页保留封面 Banner、听歌历史与推荐；侧栏提示脱离裁切且支持键盘焦点。
 - **搜索**：四榜默认横向并列为一排，窄窗仅榜单区域横向滚动；空搜索时并行加载，各取前 15 项，公开预览缓存 10 分钟。歌曲榜保留封面和歌手，热搜不显示封面，前三名用金、银蓝、铜区分。
 - **播放开销**：用 `timeupdate` 采样代替逐帧全局刷新，结构快照与小型进度对象分存；两处频谱共享采样，窗口隐藏或开启减少动态效果时停绘。11 秒合成测试：进度状态 660→44 次、全局 rAF 661→0、周期写 91,020→65 字节（JSON 载荷，非整机 CPU 或内存）。已恢复原版聚焦歌词；用 Chromium 测试数据确认字号、模糊、悬停、长句居中与手动滚动后恢复跟随。

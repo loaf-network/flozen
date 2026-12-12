@@ -5,8 +5,8 @@ Flozen 插件用于扩展音乐 Provider 和界面能力。v1 只加载用户主
 ## 运行时与隔离模式
 
 - `runtime: "node"`：Node 插件，必须声明 `isolation` 为 `shared`、`worker` 或 `process`。
-  - `shared`：在 plugin-host 主线程加载，内存最低；内置网易云插件使用此模式。
-  - `worker`：在 plugin-host 内的 `worker_threads` 中运行，独立 V8 与事件循环，可单独重载；普通第三方 Provider 推荐。
+  - `shared`：在 plugin-host 主线程加载，内存最低，适合轻量插件。
+  - `worker`：在 plugin-host 内的 `worker_threads` 中运行，独立 V8 与事件循环，可单独重载；内置网易云插件使用此模式，普通第三方 Provider 推荐。
   - `process`：独立 Node 子进程，隔离最强、内存最高；仅用于需要原生模块或依赖冲突的插件。
 - `runtime: "web"`：WebView 中的 UI 插件，必须声明 `isolation: "web"`；只能扩展界面，不能作为音乐 Provider，也不能使用 Node API。
 
