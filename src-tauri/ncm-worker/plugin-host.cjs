@@ -100,30 +100,93 @@ function readManifest(dir) {
             ? raw.capabilities.filter((value) => typeof value === "string").slice(0, 64)
             : [],
         settings: raw.settings && typeof raw.settings === "object" ? raw.settings : {},
-        builtin: Boolean(builtinDir && path.resolve(dir).startsWith(path.resolve(builtinDir) + path.sep)),
+        builtin: false,
     }
+}
+
+/**
+ * 预置插件只作为安装源：首次启动复制到用户插件目录，之后与普通用户插件
+ * 完全等价，可被禁用、替换或删除。安装记录写在一个单独的文件里，这样用户
+ * 手动删除插件目录后不会在下次启动时被重新补装。这样插件清单里的 builtin
+ * 永远为 false。
+ */
+function seedPresetPlugins() {
+    if (!builtinDir || !userDir) return
+    if (!fs.statSync(builtinDir, { throwIfNoEntry: false })?.isDirectory()) return
+    fs.mkdirSync(userDir, { recursive: true })
+    const markerFile = path.join(userDir, ".preset-seeded.json")
+    let seeded = {}
+    try {
+        const value = JSON.parse(fs.readFileSync(markerFile, "utf8"))
+        if (value && typeof value === "object" && !Array.isArray(value)) seeded = value
+    } catch {
+        // Missing marker means this is the first launch after installation.
+    }
+    let changed = false
+    const installed = new Map()
+    for (const entry of fs.readdirSync(userDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        try {
+            const manifest = JSON.parse(
+                fs.readFileSync(path.join(userDir, entry.name, "plugin.json"), "utf8"),
+            )
+            if (manifest && typeof manifest.id === "string") {
+                installed.set(manifest.id, {
+                    dir: path.join(userDir, entry.name),
+                    version: typeof manifest.version === "string" ? manifest.version : "",
+                })
+            }
+        } catch {
+            // Ignore malformed user folders; they are reported by scanDirectories.
+        }
+    }
+    for (const entry of fs.readdirSync(builtinDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const source = path.join(builtinDir, entry.name)
+        let manifest
+        try {
+            manifest = JSON.parse(fs.readFileSync(path.join(source, "plugin.json"), "utf8"))
+        } catch {
+            continue
+        }
+        if (!manifest || typeof manifest.id !== "string" || !idPattern.test(manifest.id)) continue
+        const version = typeof manifest.version === "string" ? manifest.version : ""
+        const existing = installed.get(manifest.id)
+        const seededVersion = typeof seeded[manifest.id] === "string" ? seeded[manifest.id] : ""
+        if (seededVersion) {
+            // 用户删除了预置插件后不再补装；用户替换过的插件也不覆盖。
+            if (!existing || existing.version !== seededVersion) continue
+            if (existing.version === version) continue
+        } else if (existing && existing.version === version) {
+            seeded[manifest.id] = version
+            changed = true
+            continue
+        }
+        const target = existing ? existing.dir : path.join(userDir, manifest.id)
+        if (existing) fs.rmSync(existing.dir, { recursive: true, force: true })
+        fs.mkdirSync(target, { recursive: true })
+        fs.cpSync(source, target, { recursive: true, force: true })
+        installed.set(manifest.id, { dir: target, version })
+        seeded[manifest.id] = version
+        changed = true
+    }
+    if (changed) fs.writeFileSync(markerFile, JSON.stringify(seeded, null, 2))
 }
 
 function scanDirectories() {
     const found = []
     const seen = new Set()
-    for (const [dir, builtin] of [
-        [builtinDir, true],
-        [userDir, false],
-    ]) {
-        if (!dir || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-            if (!entry.isDirectory()) continue
-            try {
-                const manifest = readManifest(path.join(dir, entry.name))
-                if (seen.has(manifest.id)) continue
-                seen.add(manifest.id)
-                manifest.builtin = builtin
-                found.push(manifest)
-            } catch {
-                // Invalid user folders are ignored; the management page can only
-                // represent plugins with a readable manifest.
-            }
+    if (!userDir || !fs.statSync(userDir, { throwIfNoEntry: false })?.isDirectory()) return found
+    for (const entry of fs.readdirSync(userDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        try {
+            const manifest = readManifest(path.join(userDir, entry.name))
+            if (seen.has(manifest.id)) continue
+            seen.add(manifest.id)
+            found.push(manifest)
+        } catch {
+            // Invalid user folders are ignored; the management page can only
+            // represent plugins with a readable manifest.
         }
     }
     return found
@@ -180,7 +243,7 @@ function unload(record) {
 function createRecord(manifest) {
     const record = {
         ...manifest,
-        enabled: manifest.builtin || !state.disabled.has(manifest.id),
+        enabled: !state.disabled.has(manifest.id),
         status: "disabled",
         error: undefined,
         instance: null,
@@ -436,8 +499,8 @@ async function refresh() {
             author: manifest.author,
             capabilities: manifest.capabilities,
             settings: manifest.settings,
-            builtin: manifest.builtin,
-            enabled: manifest.builtin || !state.disabled.has(manifest.id),
+            builtin: false,
+            enabled: !state.disabled.has(manifest.id),
         })
         if (changed || (record.enabled && record.status === "disabled")) loads.push(loadRecord(record))
     }
@@ -448,7 +511,6 @@ async function setEnabled(pluginId, enabled) {
     await refresh()
     const record = records.get(pluginId)
     if (!record) throw codedError("not_found", "插件不存在")
-    if (record.builtin) throw codedError("forbidden", "内置插件不能禁用")
     record.enabled = Boolean(enabled)
     if (record.enabled) {
         state.disabled.delete(pluginId)
@@ -516,6 +578,7 @@ async function dispatch(message) {
 
 async function run() {
     readState()
+    seedPresetPlugins()
     await refresh()
     const utf8 = new TextDecoder("utf-8", { fatal: true })
     let buffer = ""

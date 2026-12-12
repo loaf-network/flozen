@@ -1,4 +1,3 @@
-import { NETEASE_PROVIDER_ID } from "./netease"
 import { providerRegistry } from "./registry"
 import type {
     MusicProvider,
@@ -12,7 +11,7 @@ import type {
 
 /**
  * 前端统一音乐服务。页面应通过它访问 Provider，而不是直接依赖 ncm.ts；
- * 这样第三方插件 Provider 与内置网易云可以在同一套选中/播放流程中切换。
+ * 音源全部来自已启用的插件，用户可以在搜索页自由切换。
  */
 export class MusicService {
     readonly registry = providerRegistry
@@ -27,11 +26,13 @@ export class MusicService {
     }
 
     async search(
-        providerId: string = NETEASE_PROVIDER_ID,
+        providerId: string | undefined,
         keywords: string,
         options: ProviderSearchOptions = {},
     ): Promise<ProviderSearchResult> {
-        const provider = await this.provider(providerId)
+        const target = providerId || (await this.providers())[0]?.id
+        if (!target) throw new Error("暂无可用音乐 Provider，请先在设置中启用插件")
+        const provider = await this.provider(target)
         return provider.search(keywords, options)
     }
 

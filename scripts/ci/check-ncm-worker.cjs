@@ -69,24 +69,43 @@ test(`bundled plugin-host stdio: ${host}`, { timeout: 15_000 }, async (t) => {
         const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[
             Symbol.asyncIterator
         ]()
-        const id = 1
+        const send = async (message) => {
+            child.stdin.write(`${JSON.stringify(message)}\n`)
+            const next = await lines.next()
+            assert.equal(next.done, false, "Plugin host closed stdout before responding")
+            const reply = JSON.parse(next.value)
+            assert.equal(reply.id, message.id)
+            assert.equal(reply.ok, true, reply.error)
+            return reply
+        }
+
+        // The preset NetEase plugin must be seeded into the user directory and be
+        // an ordinary, switchable plugin rather than a locked built-in.
+        const listed = await send({ id: 1, method: "list" })
+        const plugin = listed.result.plugins.find((entry) => entry.id === "netease")
+        assert.ok(plugin, "Preset NetEase plugin is missing")
+        assert.equal(plugin.builtin, false)
+        assert.equal(plugin.enabled, true)
+
+        const ping = await send({
+            id: 2,
+            method: "call",
+            pluginId: "netease",
+            action: "ping",
+            params: {},
+        })
+        assert.equal(ping.result?.version, "1.1.0")
+
         const key = "ci-local &?音乐"
         const request = {
-            id,
+            id: 3,
             method: "call",
             pluginId: "netease",
             action: "request",
             params: { path: "/login/qr/create", params: { key, qrimg: "true" } },
         }
-        child.stdin.write(`${JSON.stringify(request)}\n`)
-
-        const first = await lines.next()
-        assert.equal(first.done, false, "Plugin host closed stdout before responding")
-        const reply = JSON.parse(first.value)
-        assert.deepEqual(
-            [reply.id, reply.ok, reply.result?.status, reply.result?.body?.code],
-            [id, true, 200, 200],
-        )
+        const reply = await send(request)
+        assert.deepEqual([reply.result?.status, reply.result?.body?.code], [200, 200])
         assert.equal(
             reply.result.body.data.qrurl,
             `https://music.163.com/login?codekey=${encodeURIComponent(key)}`,

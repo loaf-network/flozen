@@ -32,7 +32,7 @@
 
 - vue-router v4，安装: `npm install vue-router@4 --legacy-peer-deps`
 - Tauri Store: `@tauri-apps/plugin-store` (npm) + `tauri-plugin-store` (Rust)
-- NCM API：桌面首选 Tauri `ncm_request` → 内置 `netease` 插件 → 单 plugin-host Node 进程（JSON-lines 标准输入输出）；浏览器或符合条件的公开读取降级才使用 `VITE_API_NCM_BASE`。
+- NCM API：桌面首选 Tauri `ncm_request` → 预置 `netease` 插件（可在插件页禁用/替换/删除）→ 单 plugin-host Node 进程（JSON-lines 标准输入输出）；浏览器或符合条件的公开读取降级才使用 `VITE_API_NCM_BASE`。
 - NCM realIP：仅远程请求附加；自动获取使用国内 IP 接口（myip.ipip.net / uapis.cn），结果缓存于 Store，不阻塞请求。本地进程不使用该参数。
 - NCM 二维码登录: `/login/qr/key` → `/login/qr/create` → 轮询 `/login/qr/check`
 - NCM 用户信息: `getNcmAccount(cookie)`
@@ -42,7 +42,7 @@
 - NCM 听歌打卡: `ncmScrobble(id, sourceid, time)`（播放30秒后调用）/ `ncmSubmitPlayState(id, progress)`（每30秒提交播放状态，含 sessionId 会话追踪）
 - NCM API 字段名: 搜索结果使用 `ar`(artists) / `al`(album) / `dt`(duration)，不是 `artists` / `album` / `duration`
 - API 已模块化: `src/lib/api/request.ts`（通用 POST）+ `ncm.ts`（NCM Provider）+ `index.ts`（统一导出）
-- **插件系统（v1）**: `src-tauri/src/plugin_runtime.rs` 监督唯一 `plugin-host.cjs`；内置 `src-tauri/ncm-worker/plugins/netease` 使用 `worker` 隔离，用户插件在 `appData/Flozen/plugins/`；`shared`/`worker`/`process` 为 Node 隔离模式，`web` 只做 UI，均非安全沙箱；清单与动作契约见 `prompts/PLUGIN_API.md`
+- **插件系统（v1）**: `src-tauri/src/plugin_runtime.rs` 监督唯一 `plugin-host.cjs`；预置 `src-tauri/ncm-worker/plugins/netease` 首次启动复制到 `appData/Flozen/plugins/`，之后与普通用户插件完全等价，可禁用、替换或删除；`shared`/`worker`/`process` 为 Node 隔离模式，`web` 只做 UI，均非安全沙箱；清单与动作契约见 `prompts/PLUGIN_API.md`
 - NCM 包已从 `@neteasecloudmusicapienhanced/api` 迁移到 `@mf-creations/neteasecloudmusicapi@4.42.1`；插件宿主/管理页入口 `src/lib/plugins/` 与 `src/pages/settings/Plugins.vue`
 - Tauri 项目 JSON/Rust 文件不能有 BOM
 - PowerShell 不支持 `head`，用 `Select-Object -First N`
@@ -65,6 +65,14 @@
 - **`target="_blank"` 在 Tauri v2 能用，靠的是 `tauri-plugin-opener` 注入的 JS**（已源码查证）：`init()` 默认 `open_js_links_on_click: true`，通过 `js_init_script` 注入 `init-iife.js`——监听 window 的 click，从 `composedPath()` 找 `<a>`，判断 `target==="_blank"` 或按住 Ctrl/Shift，仅放行 `http:/https:/mailto:/tel:`，然后 `preventDefault()` + `invoke("plugin:opener|open_url")` 交给系统默认浏览器。**webview 层本身默认不开窗口**：wry 在 Windows 未设 `on_new_window` 时 `args.SetHandled(true)` 但不 `SetNewWindow`（请求被丢弃）、macOS `WKUIDelegate` 返回 `None`（nil），即两平台默认都是「静默无反应」。所以本项目 About.vue / LNProfile.vue 的 `_blank` 链接依赖 opener 插件（`src-tauri/Cargo.toml` + lib.rs 已注册 + `opener:default` 权限），**勿移除该插件或改用 `Builder::open_js_links_on_click(false)`**，否则外链会静默失效
 
 ## 工作总结
+
+### 2026-12-12 网易云插件去内置化
+
+- **预置插件**：`src-tauri/ncm-worker/plugins/netease` 仅作为安装源，首次启动按 id/version 复制到 `appData/Flozen/plugins/`，安装记录写在 `.preset-seeded.json`；扫描只读用户目录，所有插件 `builtin: false`，可禁用、替换、删除（删除后不会在下次启动补装）；插件页不再锁定内置插件。
+- **Provider 来源**：删除前端内置 `NeteaseProvider`，`ProviderRegistry` 只从已启用且无错误的 Node 插件创建 `PluginProvider`；预置 `netease` 插件实现 `search`/`song_url`/`lyric` 动作（同时保留 `request` 兼容动作）。
+- **搜索切换**：搜索页读取并保存 `defaultProviderId`，可在已启用插件间切换；无音源时显示空状态并引导到设置 → 插件。
+- **账号核实**：`ncmCookie`/`ncmProfile` 仍由应用 Store 持有，`src-tauri/src/plugin_runtime.rs:433-452` 的 `ncm_request` 固定调用 `netease` 插件的 `request`；插件只代理 HTTP，不拥有账号数据或登录态。
+- **校验**：`npm run lint`、`npm run build` 通过；`scripts/ci/check-ncm-worker.cjs` 先 `npm run prepare:ncm-worker` 后 1 pass / 0 fail；最终提交包含本文件。
 
 ### 2026-12-12 主分支整合与体验优化
 
@@ -123,7 +131,7 @@ src/
 │   └── utils.ts
 src-tauri/
 ├── src/plugin_runtime.rs        # 单 plugin-host 监督器
-└── ncm-worker/                  # plugin-host.cjs + worker/process entry + 内置 netease 插件
+└── ncm-worker/                  # plugin-host.cjs + worker/process entry + 预置 netease 插件源
 ```
 
 ### 路由
@@ -156,7 +164,7 @@ src-tauri/
 
 ### Store 字段
 
-- 基础：`onboarded`, `theme`, `ncmCookie`, `ncmProfile` (UserProfile), `realIP`, `fluidBg`
+- 基础：`onboarded`, `theme`, `ncmCookie`, `ncmProfile` (UserProfile), `defaultProviderId`, `realIP`, `fluidBg`
 - 外观：`accent`（AccentId）、`glass`、`motion`、`density`（comfortable/compact）、`sidebarCollapsed`、`customCss`、`customJs`
 - `theme` 的**唯一权威源是 Tauri Store**；`localStorage["flozen-theme"]` 与 `flozen-appearance` 仅作首帧同步缓存，读写统一走 `store.ts`。
 

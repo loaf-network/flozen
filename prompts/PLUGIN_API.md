@@ -1,12 +1,12 @@
 # Flozen 插件 API（v1 草案）
 
-Flozen 插件用于扩展音乐 Provider 和界面能力。v1 只加载用户主动放入本地插件目录的可信代码，**不是安全沙箱**：Node 插件拥有与主程序相同的本机权限，请勿安装来源不明的插件。
+Flozen 插件用于扩展音乐 Provider 和界面能力。v1 只加载本地插件目录中的代码，**不是安全沙箱**：Node 插件拥有与主程序相同的本机权限，请勿安装来源不明的插件。
 
 ## 运行时与隔离模式
 
 - `runtime: "node"`：Node 插件，必须声明 `isolation` 为 `shared`、`worker` 或 `process`。
   - `shared`：在 plugin-host 主线程加载，内存最低，适合轻量插件。
-  - `worker`：在 plugin-host 内的 `worker_threads` 中运行，独立 V8 与事件循环，可单独重载；内置网易云插件使用此模式，普通第三方 Provider 推荐。
+  - `worker`：在 plugin-host 内的 `worker_threads` 中运行，独立 V8 与事件循环，可单独重载；预置网易云插件使用此模式，普通第三方 Provider 推荐。
   - `process`：独立 Node 子进程，隔离最强、内存最高；仅用于需要原生模块或依赖冲突的插件。
 - `runtime: "web"`：WebView 中的 UI 插件，必须声明 `isolation: "web"`；只能扩展界面，不能作为音乐 Provider，也不能使用 Node API。
 
@@ -14,7 +14,7 @@ Flozen 插件用于扩展音乐 Provider 和界面能力。v1 只加载用户主
 
 ## 插件目录与清单
 
-内置插件位于 `src-tauri/ncm-worker/plugins/`；用户插件位于设置页「插件」中显示的用户插件目录，通常是 `appData/Flozen/plugins/`。
+预置插件源位于 `src-tauri/ncm-worker/plugins/`；应用首次启动会把预置插件复制到用户插件目录（设置页「插件」中显示，通常是 `appData/Flozen/plugins/`），之后它们与普通用户插件完全等价，可禁用、替换或删除（删除后不会自动补装）。没有内置音源，用户可以在搜索页切换或关闭网易云。
 
 每个插件是一个独立文件夹，至少包含 `plugin.json` 和入口文件：
 
@@ -91,7 +91,7 @@ interface Track {
 }
 ```
 
-内置网易云插件还保留旧版兼容动作 `request`，供桌面端 `ncm_request` 命令使用；新第三方插件不需要实现它。
+预置网易云插件还保留旧版兼容动作 `request`，供桌面端 `ncm_request` 命令使用；新第三方插件不需要实现它。网易云账号的 Cookie 和资料由应用 Store 保存，插件只负责转发对应请求，不拥有账号数据或登录态。
 
 ## Web UI 插件
 
@@ -159,4 +159,4 @@ v1 的稳定 UI 扩展点是设置区块、命令、播放器事件与 CSS；侧
 
 ## 状态与重载
 
-宿主只持久化 `disabled` 列表（位于应用配置目录的 `plugins.json`）。插件的 `enabled` 状态在列表中以只读方式展示；内置 `netease` 插件不可禁用。禁用的插件不会被调用；`worker` 和 `process` 插件在禁用或重载时会终止对应运行实例。
+宿主只持久化 `disabled` 列表（位于应用配置目录的 `plugins.json`）。所有插件（包括预置网易云）都按 `disabled` 列表启停，没有不可禁用的内置插件。禁用的插件不会被调用；`worker` 和 `process` 插件在禁用或重载时会终止对应运行实例。

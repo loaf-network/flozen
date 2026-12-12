@@ -29,6 +29,7 @@ const DEFAULTS = {
     customJs: "",
     ncmCookie: "",
     ncmProfile: null as UserProfile | null,
+    defaultProviderId: "",
     realIP: "",
     fluidBg: true,
 }

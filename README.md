@@ -61,7 +61,7 @@ npm run lint:check
 
 ## 接口配置
 
-桌面安装包内置 Node.js 与 [NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi)，无需另装 Node.js。Flozen 首次调用接口时启动唯一的 plugin-host 进程，通过标准输入和输出分发到内置网易云插件，不开启本地 HTTP 服务；空闲 60 秒后回收进程。这省掉了远程代理的一跳，但仍需联网访问网易云。
+桌面安装包内置 Node.js 与 [NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi)，无需另装 Node.js。Flozen 首次调用接口时启动唯一的 plugin-host 进程，通过标准输入和输出分发到预置网易云插件（首次启动复制到用户插件目录，可禁用、替换或删除），不开启本地 HTTP 服务；空闲 60 秒后回收进程。这省掉了远程代理的一跳，但仍需联网访问网易云。
 
 `VITE_API_NCM_BASE` 供浏览器开发使用。桌面端只在本地进程不可用或管道中断时，使用它重试不带凭据的公开读取；扫码登录、带 Cookie 的请求和写操作不会自动转发到远程服务。可在 `.env` 中配置自建的兼容服务。
 

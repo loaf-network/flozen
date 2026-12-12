@@ -1,5 +1,4 @@
 import { listPlugins, type PluginInfo } from "@/lib/plugins"
-import { NETEASE_PROVIDER_ID, NeteaseProvider } from "./netease"
 import { PluginProvider } from "./plugin"
 import type { MusicProvider } from "./types"
 
@@ -10,8 +9,9 @@ function isNodePlugin(plugin: PluginInfo): boolean {
 /**
  * 所有音乐 Provider 的注册表。
  *
- * 内置网易云始终存在；用户 Node 插件按插件列表动态加入。注册表只保存轻量
- * Provider 适配器，真正启停与运行实例由 plugin-host 管理。
+ * Provider 只能来自已启用的 Node 插件；应用不再内置任何音源，预置网易云
+ * 插件首次启动会复制到用户插件目录，和第三方插件一样可被禁用与切换。注册表
+ * 只保存轻量 Provider 适配器，真正启停与运行实例由 plugin-host 管理。
  */
 export class ProviderRegistry {
     private providers = new Map<string, MusicProvider>()
@@ -19,7 +19,6 @@ export class ProviderRegistry {
 
     async refresh(): Promise<MusicProvider[]> {
         const next = new Map<string, MusicProvider>()
-        next.set(NETEASE_PROVIDER_ID, new NeteaseProvider())
         try {
             const result = await listPlugins()
             for (const plugin of result.plugins) {
@@ -27,7 +26,7 @@ export class ProviderRegistry {
                 next.set(plugin.id, new PluginProvider(plugin))
             }
         } catch {
-            // 插件宿主异常时仍保留内置网易云，避免整个播放器不可用。
+            // 插件宿主不可用时保持空列表，让界面明确提示用户启用插件。
         }
         this.providers = next
         this.loaded = true
@@ -46,8 +45,8 @@ export class ProviderRegistry {
         return [...this.providers.values()]
     }
 
-    defaultProvider(): MusicProvider {
-        return this.providers.get(NETEASE_PROVIDER_ID) ?? new NeteaseProvider()
+    defaultProvider(): MusicProvider | undefined {
+        return this.list()[0]
     }
 }
 

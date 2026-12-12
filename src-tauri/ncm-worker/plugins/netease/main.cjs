@@ -1,14 +1,21 @@
 "use strict"
 
-// Built-in NetEase Cloud Music provider. The host process owns the JSON-lines
-// protocol; this module only turns one action into one upstream request.
+// Bundled NetEase Cloud Music provider preset. The host process owns the JSON-lines
+// protocol; this module turns one action into one upstream request.
 
 const fs = require("node:fs")
 const { createRequire } = require("node:module")
 const { tmpdir } = require("node:os")
 const { join } = require("node:path")
 
-const packageDir = join(__dirname, "..", "..", "node_modules", "@mf-creations", "neteasecloudmusicapi")
+// When this preset is copied to the user plugin directory it no longer sits next
+// to the packaged node_modules. The host passes the preset directory so the
+// dependency tree can still be resolved from the bundled worker runtime.
+const packageRoot = process.env.FLOZEN_PLUGIN_BUILTIN_DIR
+    ? join(process.env.FLOZEN_PLUGIN_BUILTIN_DIR, "..")
+    : join(__dirname, "..", "..")
+const packageDir = join(packageRoot, "node_modules", "@mf-creations", "neteasecloudmusicapi")
+
 const requireApi = createRequire(join(packageDir, "package.json"))
 const MAX_REQUEST_BYTES = 64 * 1024
 const REQUEST_TIMEOUT_MS = 5000
@@ -217,12 +224,69 @@ async function dispatchRequest(input) {
     return validResponse(result)
 }
 
+function asObject(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {}
+}
+
+function numericString(value) {
+    if (typeof value === "number" && Number.isSafeInteger(value)) return String(value)
+    if (typeof value === "string" && integer.test(value)) return value
+    return ""
+}
+
+function boundedInteger(value, fallback, minimum, maximum) {
+    const parsed = typeof value === "number" ? value : Number(value)
+    if (!Number.isSafeInteger(parsed)) return fallback
+    return Math.min(Math.max(parsed, minimum), maximum)
+}
+
+async function search(params) {
+    const keywords = typeof params.keywords === "string" ? params.keywords.trim() : ""
+    if (!keywords) throw codedError("invalid_request", "缺少搜索关键词")
+    const limit = boundedInteger(params.limit, 60, 1, 100)
+    const offset = boundedInteger(params.offset, 0, 0, 100000)
+    const response = await dispatchRequest({
+        path: "/cloudsearch",
+        params: { keywords, limit: String(limit), offset: String(offset) },
+    })
+    const result = asObject(asObject(response.body).result)
+    const songs = Array.isArray(result.songs) ? result.songs : []
+    return {
+        tracks: songs,
+        total: typeof result.songCount === "number" ? result.songCount : songs.length,
+    }
+}
+
+async function songUrl(params) {
+    const id = numericString(params.id)
+    if (!id) throw codedError("invalid_request", "歌曲 ID 无效")
+    const level = typeof params.quality === "string" && params.quality.trim()
+        ? params.quality.trim()
+        : "exhigh"
+    const query = { id, level }
+    if (typeof params.cookie === "string" && params.cookie) query.cookie = params.cookie
+    const response = await dispatchRequest({ path: "/song/url/v1", params: query })
+    const body = asObject(response.body)
+    return { data: Array.isArray(body.data) ? body.data : [] }
+}
+
+async function lyric(params) {
+    const id = numericString(params.id)
+    if (!id) throw codedError("invalid_request", "歌曲 ID 无效")
+    const response = await dispatchRequest({ path: "/lyric", params: { id } })
+    return asObject(response.body)
+}
+
 async function request(action, params = {}) {
-    if (action === "ping") return { ok: true, plugin: "netease", version: "1.0.0" }
-    if (action !== "request") throw codedError("invalid_request", "未知的网易云插件动作")
+    params = params && typeof params === "object" ? params : {}
+    if (action === "ping") return { ok: true, plugin: "netease", version: "1.1.0" }
     if (JSON.stringify(params).length > MAX_REQUEST_BYTES) {
         throw codedError("invalid_request", "请求体过大")
     }
+    if (action === "search") return search(params)
+    if (action === "song_url") return songUrl(params)
+    if (action === "lyric") return lyric(params)
+    if (action !== "request") throw codedError("invalid_request", "未知的网易云插件动作")
     return dispatchRequest(params)
 }
 

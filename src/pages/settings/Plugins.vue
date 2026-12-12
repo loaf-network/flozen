@@ -35,8 +35,7 @@ const plugins = ref<PluginInfo[]>([])
 const userDirectory = ref("")
 const busyState = reactive<Record<string, BusyAction | undefined>>({})
 
-const builtinPlugins = computed(() => plugins.value.filter((plugin) => plugin.builtin))
-const userPlugins = computed(() => plugins.value.filter((plugin) => !plugin.builtin))
+const userPlugins = computed(() => plugins.value)
 const activeCount = computed(() => plugins.value.filter((plugin) => plugin.enabled).length)
 
 const STATUS_LABEL: Record<PluginInfo["status"], string> = {
@@ -55,11 +54,6 @@ const STATUS_TONE: Record<PluginInfo["status"], "neutral" | "accent"> = {
 
 function isBusy(pluginId: string): boolean {
     return Boolean(busyState[pluginId])
-}
-
-/** 内置 netease 插件不允许禁用 */
-function isLocked(plugin: PluginInfo): boolean {
-    return plugin.builtin && plugin.id === "netease"
 }
 
 function applyResult(result: PluginListResult) {
@@ -168,8 +162,7 @@ async function reload(plugin: PluginInfo) {
         </header>
 
         <template v-if="loading">
-            <SettingsGroup label="内置插件" loading :rows="2" />
-            <SettingsGroup label="用户插件" loading :rows="2" />
+            <SettingsGroup label="已安装插件" loading :rows="2" />
             <section class="section">
                 <h2 class="t-subhead mb-3 text-muted-foreground">用户插件目录</h2>
                 <AppCard :padded="false">
@@ -202,86 +195,7 @@ async function reload(plugin: PluginInfo) {
                 </AppCard>
             </section>
 
-            <SettingsGroup v-if="builtinPlugins.length" label="内置插件" name="builtin-plugins">
-                <div
-                    v-for="plugin in builtinPlugins"
-                    :key="plugin.id"
-                    class="flex gap-3 px-3 py-3"
-                    :data-plugin-id="plugin.id"
-                >
-                    <span
-                        class="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"
-                    >
-                        <PanelsTopLeft
-                            v-if="plugin.runtime === 'web'"
-                            :size="16"
-                            aria-hidden="true"
-                        />
-                        <Puzzle v-else :size="16" aria-hidden="true" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                            <p class="t-headline truncate text-foreground">{{ plugin.name }}</p>
-                            <span class="text-[11px] leading-4 text-subtle tabular-nums">
-                                v{{ plugin.version }}
-                            </span>
-                            <AppTag v-if="plugin.builtin">内置</AppTag>
-                            <AppTag :tone="STATUS_TONE[plugin.status]">
-                                {{ STATUS_LABEL[plugin.status] }}
-                            </AppTag>
-                            <AppTag>
-                                {{ runtimeLabel(plugin.runtime) }} ·
-                                {{ isolationLabel(plugin.isolation) }}
-                            </AppTag>
-                        </div>
-                        <p
-                            v-if="plugin.description"
-                            class="mt-1 text-[11px] leading-4 text-muted-foreground"
-                        >
-                            {{ plugin.description }}
-                        </p>
-                        <p
-                            v-if="plugin.status === 'error'"
-                            class="mt-1 text-[11px] leading-4 text-destructive"
-                        >
-                            {{ plugin.error || "插件加载失败。" }}
-                        </p>
-                    </div>
-                    <div class="flex shrink-0 items-center gap-1.5">
-                        <Loader2
-                            v-if="busyState[plugin.id] === 'toggle'"
-                            :size="13"
-                            class="animate-spin text-muted-foreground"
-                            aria-label="正在处理"
-                        />
-                        <AppTooltip content="重新加载">
-                            <AppIconButton
-                                label="重新加载"
-                                size="sm"
-                                :disabled="isBusy(plugin.id)"
-                                @click="reload(plugin)"
-                            >
-                                <RefreshCw
-                                    :size="14"
-                                    :class="busyState[plugin.id] === 'reload' ? 'animate-spin' : ''"
-                                />
-                            </AppIconButton>
-                        </AppTooltip>
-                        <AppTooltip :content="isLocked(plugin) ? '内置插件不可禁用' : '启用插件'">
-                            <AppSwitch
-                                :model-value="plugin.enabled"
-                                :disabled="isLocked(plugin) || isBusy(plugin.id)"
-                                :label="`启用 ${plugin.name}`"
-                                @update:model-value="
-                                    (value: boolean) => togglePlugin(plugin, value)
-                                "
-                            />
-                        </AppTooltip>
-                    </div>
-                </div>
-            </SettingsGroup>
-
-            <SettingsGroup v-if="userPlugins.length" label="用户插件" name="user-plugins">
+            <SettingsGroup v-if="userPlugins.length" label="已安装插件" name="installed-plugins">
                 <div
                     v-for="plugin in userPlugins"
                     :key="plugin.id"
@@ -304,7 +218,6 @@ async function reload(plugin: PluginInfo) {
                             <span class="text-[11px] leading-4 text-subtle tabular-nums">
                                 v{{ plugin.version }}
                             </span>
-                            <AppTag v-if="plugin.builtin">内置</AppTag>
                             <AppTag :tone="STATUS_TONE[plugin.status]">
                                 {{ STATUS_LABEL[plugin.status] }}
                             </AppTag>
@@ -346,10 +259,10 @@ async function reload(plugin: PluginInfo) {
                                 />
                             </AppIconButton>
                         </AppTooltip>
-                        <AppTooltip :content="isLocked(plugin) ? '内置插件不可禁用' : '启用插件'">
+                        <AppTooltip content="启用插件">
                             <AppSwitch
                                 :model-value="plugin.enabled"
-                                :disabled="isLocked(plugin) || isBusy(plugin.id)"
+                                :disabled="isBusy(plugin.id)"
                                 :label="`启用 ${plugin.name}`"
                                 @update:model-value="
                                     (value: boolean) => togglePlugin(plugin, value)

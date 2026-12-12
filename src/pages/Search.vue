@@ -16,10 +16,12 @@ import { CloudOff, LayoutGrid, List, RotateCw, Search, SearchX } from "@lucide/v
 import { toast } from "vue-sonner"
 import { ncmSearchSuggest, type SearchSong } from "@/lib/api"
 import { musicService, NETEASE_PROVIDER_ID, type MusicProvider, type Track } from "@/lib/providers"
+import { loadConfig, saveConfig } from "@/lib/store"
 import { addToQueue, moveQueueItem, play, player } from "@/lib/player"
 import { isSongLiked, toggleLike } from "@/lib/ncmActions"
 import { searchState } from "@/lib/searchState"
 import AppButton from "@/components/kit/AppButton.vue"
+import AppCard from "@/components/kit/AppCard.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
 import AppInput from "@/components/kit/AppInput.vue"
@@ -51,7 +53,8 @@ const moreError = ref(false)
 const totalCount = ref(pageCache.total)
 const view = ref<string>(pageCache.view)
 const availableProviders = ref<MusicProvider[]>([])
-const selectedProvider = ref(pageCache.provider || NETEASE_PROVIDER_ID)
+const providersReady = ref(false)
+const selectedProvider = ref(pageCache.provider || "")
 const likedIds = ref<Set<number>>(new Set())
 const checkedIds = new Set<number>()
 
@@ -72,8 +75,14 @@ const showSuggest = computed(() => suggestOpen.value && hasQuery.value && !loadi
 const total = computed(() => Math.max(totalCount.value, searchState.results.length))
 const showWelcome = computed(
     () =>
-        !loading.value && !error.value && !searchState.searched && searchState.results.length === 0,
+        providersReady.value &&
+        availableProviders.value.length > 0 &&
+        !loading.value &&
+        !error.value &&
+        !searchState.searched &&
+        searchState.results.length === 0,
 )
+const noProviders = computed(() => providersReady.value && availableProviders.value.length === 0)
 const headerTitle = computed(() => {
     if (loading.value) return "正在搜索…"
     if (error.value) return "搜索失败"
@@ -94,7 +103,7 @@ const currentProvider = computed(
     () =>
         availableProviders.value.find((provider) => provider.id === selectedProvider.value) ?? null,
 )
-const providerLabel = computed(() => currentProvider.value?.name ?? "网易云音乐")
+const providerLabel = computed(() => currentProvider.value?.name ?? "选择音源")
 const providerItems = computed(() =>
     availableProviders.value.map((provider) => ({ key: provider.id, label: provider.name })),
 )
@@ -136,16 +145,30 @@ async function loadProviders() {
     } catch {
         availableProviders.value = []
     }
-    if (!availableProviders.value.some((provider) => provider.id === selectedProvider.value)) {
-        selectedProvider.value = NETEASE_PROVIDER_ID
-        pageCache.provider = selectedProvider.value
+    providersReady.value = true
+    let preferred = pageCache.provider
+    if (!preferred) {
+        try {
+            preferred = (await loadConfig()).defaultProviderId
+        } catch {
+            preferred = ""
+        }
     }
+    if (availableProviders.value.some((provider) => provider.id === preferred)) {
+        selectedProvider.value = preferred
+    } else {
+        selectedProvider.value = availableProviders.value[0]?.id ?? ""
+    }
+    pageCache.provider = selectedProvider.value
 }
 
 function onProviderSelect(key: string) {
     if (!availableProviders.value.some((provider) => provider.id === key)) return
     selectedProvider.value = key
     pageCache.provider = key
+    void saveConfig("defaultProviderId", key).catch(() => {
+        // 配置写入失败不应阻止本次切换；下次启动会回退到第一个可用音源。
+    })
     searchState.suggests = []
     suggestOpen.value = false
     if (pageCache.keyword) void doSearch(pageCache.keyword)
@@ -252,6 +275,11 @@ async function fetchSuggest(keyword: string) {
 async function doSearch(keyword: string) {
     const q = keyword.trim()
     if (!q) return
+    if (!selectedProvider.value) await loadProviders()
+    if (!selectedProvider.value) {
+        toast.error("暂无可用音乐插件，请先在设置中启用音源。")
+        return
+    }
     const seq = ++searchSeq
     ++suggestSeq
     clearTimeout(debounceTimer)
@@ -619,6 +647,7 @@ onBeforeUnmount(() => {
                     </Transition>
                 </div>
                 <AppMenu
+                    v-if="providerItems.length"
                     :items="providerItems"
                     align="left"
                     :label="`切换音源，当前 ${providerLabel}`"
@@ -630,8 +659,27 @@ onBeforeUnmount(() => {
                         </AppButton>
                     </template>
                 </AppMenu>
+                <AppButton v-else variant="plain" size="sm" class="shrink-0" disabled>
+                    暂无音源
+                </AppButton>
             </div>
         </div>
+
+        <section v-if="noProviders" class="section mt-6 max-w-7xl" data-section="no-provider">
+            <AppCard :padded="false">
+                <AppEmpty
+                    title="暂无可用音源"
+                    description="音乐由插件提供。请前往设置 → 插件启用或安装一个音乐 Provider。"
+                >
+                    <template #icon><CloudOff :size="20" /></template>
+                    <template #action>
+                        <AppButton size="sm" @click="router.push('/app/settings/plugins')">
+                            打开插件设置
+                        </AppButton>
+                    </template>
+                </AppEmpty>
+            </AppCard>
+        </section>
 
         <section
             v-if="showWelcome"
@@ -652,7 +700,11 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- 结果区 -->
-        <section v-else class="section mt-6" data-section="results">
+        <section
+            v-else-if="providersReady && !noProviders"
+            class="section mt-6"
+            data-section="results"
+        >
             <SectionHeader :title="headerTitle">
                 <template #trailing>
                     <div class="flex items-center gap-3 self-center">
