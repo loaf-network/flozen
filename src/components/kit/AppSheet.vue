@@ -3,6 +3,9 @@ import { nextTick, ref, watch } from "vue"
 import { X } from "@lucide/vue"
 import AppIconButton from "./AppIconButton.vue"
 
+/** 记录打开前的焦点，关闭时还回原处，保证键盘/读屏用户不会丢失上下文。 */
+let restoreFocus: HTMLElement | null = null
+
 const props = withDefaults(
     defineProps<{
         title: string
@@ -44,9 +47,16 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 watch(model, async (open) => {
-    if (!open) return
+    if (open) {
+        restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        await nextTick()
+        panel.value?.focus({ preventScroll: true })
+        return
+    }
+    const target = restoreFocus
+    restoreFocus = null
     await nextTick()
-    panel.value?.focus()
+    target?.focus({ preventScroll: true })
 })
 
 void props
@@ -57,8 +67,11 @@ void props
         <Transition name="sheet">
             <div
                 v-if="model"
-                class="fixed inset-0 z-[400] flex"
-                :class="side === 'right' ? 'justify-end' : 'items-center justify-center p-6'"
+                class="sheet-layer fixed inset-0 z-[400] flex"
+                :class="[
+                    side === 'right' ? 'justify-end' : 'items-center justify-center p-6',
+                    side === 'right' ? 'sheet-layer--right' : 'sheet-layer--center',
+                ]"
                 @keydown="onKeydown"
             >
                 <div class="sheet-mask absolute inset-0 bg-black/30" @click="close" />
@@ -69,11 +82,11 @@ void props
                     :aria-label="title"
                     tabindex="-1"
                     class="sheet-panel glass relative flex max-h-full flex-col overflow-hidden shadow-3 outline-none"
-                    :class="
+                    :class="[
                         side === 'right'
-                            ? 'h-full rounded-l-xl border-l border-border'
-                            : 'rounded-xl border border-border'
-                    "
+                            ? 'sheet-panel--right h-full rounded-l-xl border-l border-border'
+                            : 'sheet-panel--center rounded-xl border border-border',
+                    ]"
                     :style="{ width: `${width}px`, maxWidth: 'calc(100vw - 48px)' }"
                 >
                     <header class="flex items-start gap-3 px-4 pt-4 pb-3">
@@ -106,15 +119,33 @@ void props
 </template>
 
 <style scoped>
-.sheet-enter-active,
-.sheet-leave-active {
-    transition: opacity 240ms var(--ease-out);
+/* 遮罩先淡入，面板随后以极短位移落定；退出更快，避免拖住操作。 */
+.sheet-layer {
+    will-change: opacity;
 }
-.sheet-enter-active .sheet-panel,
-.sheet-leave-active .sheet-panel {
+.sheet-panel {
+    transform: translate3d(0, 0, 0) scale(1);
+    transform-origin: center;
+    backface-visibility: hidden;
+}
+.sheet-enter-active {
+    transition: opacity 220ms var(--ease-out);
+}
+.sheet-leave-active {
+    pointer-events: none;
+    transition: opacity 160ms var(--ease-out);
+}
+.sheet-enter-active .sheet-panel {
+    will-change: transform, opacity;
     transition:
-        transform 240ms var(--ease-out),
-        opacity 240ms var(--ease-out);
+        transform 300ms var(--ease-out),
+        opacity 180ms var(--ease-out);
+}
+.sheet-leave-active .sheet-panel {
+    will-change: transform, opacity;
+    transition:
+        transform 180ms var(--ease-out),
+        opacity 140ms var(--ease-out);
 }
 .sheet-enter-from,
 .sheet-leave-to {
@@ -122,7 +153,21 @@ void props
 }
 .sheet-enter-from .sheet-panel,
 .sheet-leave-to .sheet-panel {
-    transform: translateX(16px) scale(0.99);
     opacity: 0;
+}
+.sheet-enter-from .sheet-panel--center {
+    transform: translate3d(0, 12px, 0) scale(0.965);
+}
+.sheet-leave-to .sheet-panel--center {
+    transform: translate3d(0, 6px, 0) scale(0.985);
+}
+.sheet-enter-from .sheet-panel--right {
+    transform: translate3d(24px, 0, 0);
+}
+.sheet-leave-to .sheet-panel--right {
+    transform: translate3d(16px, 0, 0);
+}
+.sheet-layer--right .sheet-panel {
+    transform-origin: right center;
 }
 </style>

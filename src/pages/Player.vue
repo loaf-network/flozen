@@ -477,7 +477,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 2px;
+    gap: 4px;
     width: 100%;
     min-height: 66px;
     padding: 6px 0;
@@ -485,55 +485,66 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
+    /* 回退到原 Apple Music 式聚焦歌词的模糊基线。 */
+    filter: blur(5px);
+    transition:
+        filter 0.5s var(--ease-out),
+        color 0.3s var(--ease-out);
 }
 .lyrics--translated .line {
-    min-height: 88px;
+    /* 原文 + 译文按内容自然撑开，避免固定行高造成空洞。 */
+    min-height: 0;
 }
 .line-text,
 .line-translation {
     display: block;
     transition:
-        filter 0.4s var(--ease-out),
         opacity 0.4s var(--ease-out),
         color 0.24s var(--ease-out),
         font-size 0.36s var(--ease-out);
 }
 .line-text {
-    filter: blur(2px);
     font-size: clamp(18px, 2.6vw, 26px);
     font-weight: 600;
-    line-height: 1.4;
+    line-height: 1.45;
+    letter-spacing: -0.006em;
+    text-wrap: pretty;
 }
 .line-translation {
     max-width: 100%;
-    color: color-mix(in srgb, var(--media-fg) 54%, transparent);
-    filter: blur(1.5px);
-    font-size: clamp(12px, 1.35vw, 14px);
+    color: color-mix(in srgb, var(--media-fg) 62%, transparent);
+    font-size: clamp(13px, 1.35vw, 15px);
     font-weight: 400;
-    line-height: 1.35;
-    opacity: 0.85;
+    line-height: 1.55;
+    letter-spacing: 0.015em;
+    opacity: 0.88;
+    text-wrap: pretty;
 }
 .l--active {
     color: var(--media-fg);
+    filter: none;
 }
 .l--active .line-text {
     filter: blur(0px);
     font-size: clamp(26px, 3.8vw, 38px);
     font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: 0;
 }
 .l--active .line-translation {
-    color: color-mix(in srgb, var(--media-fg) 72%, transparent);
+    color: color-mix(in srgb, var(--media-fg) 76%, transparent);
     filter: blur(0px);
-    font-size: clamp(13px, 1.5vw, 15px);
+    font-size: clamp(14px, 1.55vw, 16px);
+    line-height: 1.45;
+    letter-spacing: 0.01em;
 }
 @media (hover: hover) {
     /* 悬停歌词区时整列平滑变清晰，保留“可读全列”的既有体验。 */
+    .right:hover .line {
+        filter: blur(0px);
+    }
     .right:hover .line:not(.l--active) {
         color: color-mix(in srgb, var(--media-fg) 70%, transparent);
-    }
-    .right:hover .line-text,
-    .right:hover .line-translation {
-        filter: blur(0px);
     }
     .right:hover .line-translation {
         opacity: 1;
@@ -544,12 +555,9 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 }
 .line:focus-visible {
     color: var(--media-fg);
+    filter: blur(0px);
     outline-color: var(--media-fg);
     outline-offset: -2px;
-}
-.line:focus-visible .line-text,
-.line:focus-visible .line-translation {
-    filter: blur(0px);
 }
 .empty {
     display: grid;
@@ -574,19 +582,19 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         padding: 4px 0;
     }
     .lyrics--translated .line {
-        min-height: 74px;
+        min-height: 0;
     }
     .line-text {
         font-size: clamp(17px, 2.4vw, 23px);
     }
     .line-translation {
-        font-size: 12px;
+        font-size: 13px;
     }
     .l--active .line-text {
         font-size: clamp(24px, 3.4vw, 32px);
     }
     .l--active .line-translation {
-        font-size: 13px;
+        font-size: 14px;
     }
 }
 
