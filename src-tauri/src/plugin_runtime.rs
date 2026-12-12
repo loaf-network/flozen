@@ -118,7 +118,7 @@ impl PluginPaths {
                 PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("plugin-host-runtime/plugin-host.cjs"),
             )
-        });
+        })?;
         #[cfg(not(dev))]
         let script = script.ok()?;
 
@@ -127,7 +127,7 @@ impl PluginPaths {
         let temp = app.path().app_cache_dir().ok()?.join("plugin-host");
         Some(Self {
             node,
-            script: script?,
+            script,
             temp,
             user,
             state,
