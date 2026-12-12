@@ -17,6 +17,7 @@ const props = withDefaults(
 )
 
 const model = defineModel<boolean>({ default: false })
+const emit = defineEmits<{ "after-leave": [] }>()
 
 const panel = ref<HTMLElement>()
 
@@ -64,7 +65,7 @@ void props
 
 <template>
     <Teleport to="body">
-        <Transition name="sheet">
+        <Transition name="sheet" @after-leave="emit('after-leave')">
             <div
                 v-if="model"
                 class="sheet-layer fixed inset-0 z-[400] flex"

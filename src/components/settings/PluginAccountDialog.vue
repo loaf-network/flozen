@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue"
+import { nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { Loader2, TriangleAlert } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import AppSheet from "@/components/kit/AppSheet.vue"
@@ -46,6 +46,11 @@ function cleanup() {
     }
     dispose = undefined
     container.value?.replaceChildren()
+}
+
+/** 离场动画可能被快速重开打断，只有仍处于关闭状态时才清空插件 DOM。 */
+function cleanupAfterLeave() {
+    if (!open.value) cleanup()
 }
 
 async function mount() {
@@ -116,10 +121,12 @@ watch(
     () => [open.value, props.plugin?.id] as const,
     ([visible]) => {
         if (visible) void mount()
-        else cleanup()
+        // 关闭时保留插件 DOM，等 AppSheet 的离场动画结束后再清理，避免弹窗闪一下。
     },
     { flush: "post" },
 )
+
+onBeforeUnmount(cleanup)
 </script>
 
 <template>
@@ -129,6 +136,7 @@ watch(
         :description="plugin?.account?.description"
         side="center"
         :width="460"
+        @after-leave="cleanupAfterLeave"
     >
         <div
             v-if="loading"
