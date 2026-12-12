@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.1.0](https://github.com/loaf-network/flozen/compare/v2.0.0...v2.1.0) (2026-12-12)
+
+### Features
+
+* **about:** 显示内置 NCM API 版本 ([3318803](https://github.com/loaf-network/flozen/commit/331880302a7a44a1a554f07162b3db4bccb6742f))
+* **discover:** 重做首页并按账号推荐，榜单移入搜索 ([d9a894e](https://github.com/loaf-network/flozen/commit/d9a894e4357a221d3a8a6aa8c701be6ab497cdcf))
+* **ncm:** 内置网易云管道工作进程并整合首页 ([358e355](https://github.com/loaf-network/flozen/commit/358e3559d30712e2bf002f9ae3da21a39ec2bc16))
+* **plugins:** 将内置网易云插件切换为 worker 隔离 ([b076f21](https://github.com/loaf-network/flozen/commit/b076f21281df5559c770d2aff89b8bc2e01650df))
+* **plugins:** 网易云改为预置可选插件 ([3447e3a](https://github.com/loaf-network/flozen/commit/3447e3a98873131e3bf83fc736bb7b30787deafd))
+* **plugins:** 引入插件宿主并重构界面与发布流程 ([243dc63](https://github.com/loaf-network/flozen/commit/243dc63df789804c56491fc9dd522003f1757733))
+* **plugins:** 支持在线安装和插件账号并迁移网易云插件 ([032859d](https://github.com/loaf-network/flozen/commit/032859d3aa37b2c33f71bc43293e2b0f9c432ed2))
+* **search:** 并排展示四个榜单的前十五项 ([88222a1](https://github.com/loaf-network/flozen/commit/88222a104de179877875a0d282d8fab3e061c170))
+
+### Bug Fixes
+
+* 规范插件宿主命名并修复账号与菜单显示 ([6761efb](https://github.com/loaf-network/flozen/commit/6761efb8647644dab3660442f67e651d83b1cc2a))
+* 修复账号弹窗关闭闪烁 ([7110a87](https://github.com/loaf-network/flozen/commit/7110a87a261864e2600af6e0a415e55efd1739aa))
+* **player:** 恢复 Apple Music 式聚焦歌词 ([a0ce3dc](https://github.com/loaf-network/flozen/commit/a0ce3dc50164eee67a8db1503133b0f4c06973b0))
+
+### Performance Improvements
+
+* **player:** 减少持续刷新并按可见性调度动效 ([0747029](https://github.com/loaf-network/flozen/commit/07470297596aa3fa78814f8452030d3dac832b0f))
+
 ## [2.0.0](https://github.com/loaf-network/flozen/compare/v1.2.2...v2.0.0) (2026-12-05)
 
 ### Features
