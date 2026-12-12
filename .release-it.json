@@ -11,7 +11,7 @@
         "release": false
     },
     "hooks": {
-        "after:bump": "node scripts/bump-cargo-version.cjs ${version} && git add src-tauri/Cargo.toml && git add src-tauri/Cargo.lock"
+        "after:bump": "node scripts/release/bump-cargo-version.cjs ${version} && git add src-tauri/Cargo.toml && git add src-tauri/Cargo.lock"
     },
     "plugins": {
         "@release-it/conventional-changelog": {

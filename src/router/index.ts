@@ -6,7 +6,7 @@ const router = createRouter({
         {
             path: "/",
             name: "splash",
-            component: () => import("@/components/SplashScreen.vue"),
+            component: () => import("@/pages/Splash.vue"),
         },
         {
             path: "/landing",
@@ -15,7 +15,7 @@ const router = createRouter({
         },
         {
             path: "/app",
-            component: () => import("@/components/AppLayout.vue"),
+            component: () => import("@/components/shell/AppLayout.vue"),
             children: [
                 {
                     path: "",
@@ -60,6 +60,11 @@ const router = createRouter({
                     path: "settings/toolbox",
                     name: "settings-toolbox",
                     component: () => import("@/pages/settings/Toolbox.vue"),
+                },
+                {
+                    path: "settings/plugins",
+                    name: "settings-plugins",
+                    component: () => import("@/pages/settings/Plugins.vue"),
                 },
                 {
                     path: "settings/about",

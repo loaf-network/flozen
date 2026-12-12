@@ -1,5 +1,7 @@
 # NeteaseCloudMusicApiEnhanced
 
+> 说明：Flozen 当前实际依赖 `@mf-creations/neteasecloudmusicapi@4.42.1`；本文是上游 API 文档快照，包名示例仅作接口参考。插件集成见 `prompts/PLUGIN_API.md`。
+
 网易云音乐 NodeJS API Enhanced
 
 ## 灵感来自

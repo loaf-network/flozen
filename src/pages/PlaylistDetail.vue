@@ -23,7 +23,7 @@ import AppEmpty from "@/components/kit/AppEmpty.vue"
 import AppSkeleton from "@/components/kit/AppSkeleton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppMenu from "@/components/kit/AppMenu.vue"
-import SongRow from "@/components/SongRow.vue"
+import SongRow from "@/components/song/SongRow.vue"
 import {
     ncmLikelist,
     ncmPlaylistDetail,

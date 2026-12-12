@@ -4,7 +4,7 @@ import { RouterLink } from "vue-router"
 import { RefreshCw } from "@lucide/vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import SectionHeader from "@/components/kit/SectionHeader.vue"
-import PlaylistCard from "@/components/discover/PlaylistCard.vue"
+import PlaylistCard from "./PlaylistCard.vue"
 import type { NcmRecommendedPlaylist } from "@/lib/api/ncm"
 import type { RecommendationAudience, RecommendationState } from "./types"
 

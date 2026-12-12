@@ -48,7 +48,7 @@ verify_payload() (
   case "$target" in
     x86_64-pc-windows-msvc)
       # Use the Tauri-staged Windows layout without installing on the runner.
-      check_worker "$profile/ncm-node.exe" "$profile/ncm-worker/worker.cjs" x64
+      check_worker "$profile/ncm-node.exe" "$profile/ncm-worker/plugin-host.cjs" x64
       ;;
     *-apple-darwin)
       arch=x64
@@ -58,7 +58,7 @@ verify_payload() (
       hdiutil attach -readonly -nobrowse -mountpoint "$scratch" "$profile/bundle/${bundles[0]}" >&2
       trap 'hdiutil detach "$scratch" >&2 && rmdir -- "$scratch"' EXIT
       app="$scratch/$product.app/Contents"
-      check_worker "$app/MacOS/ncm-node" "$app/Resources/ncm-worker/worker.cjs" "$arch"
+      check_worker "$app/MacOS/ncm-node" "$app/Resources/ncm-worker/plugin-host.cjs" "$arch"
       ;;
     x86_64-unknown-linux-gnu)
       scratch=$(mktemp -d)
@@ -66,13 +66,13 @@ verify_payload() (
 
       dpkg-deb --extract "$profile/bundle/${bundles[0]}" "$scratch/deb"
       usr="$scratch/deb/usr"
-      check_worker "$usr/bin/ncm-node" "$usr/lib/$product/ncm-worker/worker.cjs" x64
+      check_worker "$usr/bin/ncm-node" "$usr/lib/$product/ncm-worker/plugin-host.cjs" x64
 
       # Extract without FUSE, or starting the GUI/AppRun.
       appimage="$PWD/$profile/bundle/${bundles[1]}"
       (cd -- "$scratch" && "$appimage" --appimage-extract >/dev/null)
       usr="$scratch/squashfs-root/usr"
-      check_worker "$usr/bin/ncm-node" "$usr/lib/$product/ncm-worker/worker.cjs" x64
+      check_worker "$usr/bin/ncm-node" "$usr/lib/$product/ncm-worker/plugin-host.cjs" x64
       ;;
   esac
 )

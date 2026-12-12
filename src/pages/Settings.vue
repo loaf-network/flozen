@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
-import { Headphones, Info, Palette, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
+import { Headphones, Info, Palette, Puzzle, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import PageHeader from "@/components/kit/PageHeader.vue"
 import AppCard from "@/components/kit/AppCard.vue"
@@ -132,6 +132,18 @@ function go(path: string) {
                     <template #leading>
                         <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
                             <Wrench :size="15" class="text-muted-foreground" aria-hidden="true" />
+                        </span>
+                    </template>
+                </AppListRow>
+                <AppListRow
+                    title="插件"
+                    subtitle="音乐 Provider 与界面扩展"
+                    chevron
+                    @click="go('/app/settings/plugins')"
+                >
+                    <template #leading>
+                        <span class="grid h-7 w-7 place-items-center rounded-md bg-muted">
+                            <Puzzle :size="15" class="text-muted-foreground" aria-hidden="true" />
                         </span>
                     </template>
                 </AppListRow>

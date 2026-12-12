@@ -6,6 +6,7 @@ import TitleBar from "@/components/shell/TitleBar.vue"
 import CommandPalette from "@/components/shell/CommandPalette.vue"
 import { applyTheme, getThemeSync, loadAppearance, loadTheme, watchSystemTheme } from "@/lib/store"
 import { applyCustomization, installCustomizeApi } from "@/lib/customize"
+import { webUiManager } from "@/lib/plugins"
 import "vue-sonner/style.css"
 
 const route = useRoute()
@@ -66,6 +67,7 @@ onMounted(async () => {
     } catch {
         // 无 Tauri Store 的浏览器保留首帧外观及快捷键。
     }
+    void webUiManager.refresh()
 })
 
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))

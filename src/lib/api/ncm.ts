@@ -47,6 +47,10 @@ export interface SearchSong {
     ar: { id: number; name: string }[]
     al: { id: number; name: string; picUrl: string }
     dt: number
+    /** 插件 Provider 的歌曲会带上来源；网易云歌曲留空。 */
+    providerId?: string
+    /** 插件原始 ID（可能不是数字），播放时交给对应 Provider。 */
+    providerTrackId?: string | number
 }
 
 // /search/suggest 返回结构与 /cloudsearch 不同：songs 使用 artists/album/duration，

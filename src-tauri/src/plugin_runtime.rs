@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -16,12 +16,12 @@ use tokio::{
 };
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_IN_FLIGHT: usize = 8;
-const MAX_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_REPLY_BYTES: usize = 16 * 1024 * 1024;
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum RequestError {
     Unavailable, // 未提交给 API，调用方可对公开读取降级
@@ -30,41 +30,58 @@ pub(super) enum RequestError {
     Busy,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-enum Cookie {
-    Text(String),
-    Fields(Vec<String>),
+#[derive(Clone, Debug)]
+struct CallError {
+    code: RequestError,
+    detail: Option<String>,
+}
+
+impl CallError {
+    fn new(code: RequestError) -> Self {
+        Self { code, detail: None }
+    }
+
+    fn message(&self) -> String {
+        self.detail.clone().unwrap_or_else(|| {
+            match self.code {
+                RequestError::Unavailable => "unavailable",
+                RequestError::Interrupted => "interrupted",
+                RequestError::Failed => "failed",
+                RequestError::Busy => "busy",
+            }
+            .to_string()
+        })
+    }
 }
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Response {
     status: u16,
     body: Value,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cookie: Option<Cookie>,
+    #[serde(rename = "cookie", skip_serializing_if = "Option::is_none")]
+    cookie_jar: Option<Value>,
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum ReplyKind {
-    Response(Response),
-    Unavailable,
-    Error,
-}
-
-#[derive(Deserialize)]
-struct Reply {
+struct HostReply {
     id: u64,
-    #[serde(flatten)]
-    kind: ReplyKind,
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    result: Value,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    error: Option<String>,
 }
 
-type ReplySender = oneshot::Sender<Result<Response, RequestError>>;
+type ReplySender = oneshot::Sender<Result<Value, CallError>>;
 
 struct Job {
-    path: String,
-    params: HashMap<String, String>,
+    method: String,
+    plugin_id: Option<String>,
+    action: Option<String>,
+    params: Option<Value>,
     deadline: Instant,
     reply: ReplySender,
 }
@@ -74,15 +91,18 @@ struct Service {
     shutdown: Mutex<Option<(oneshot::Sender<()>, async_runtime::JoinHandle<()>)>>,
 }
 
-pub(super) struct NcmWorker(Option<Service>);
+pub(super) struct PluginRuntime(Option<Service>);
 
-struct WorkerPaths {
+struct PluginPaths {
     node: PathBuf,
     script: PathBuf,
     temp: PathBuf,
+    builtin: PathBuf,
+    user: PathBuf,
+    state: PathBuf,
 }
 
-impl WorkerPaths {
+impl PluginPaths {
     fn resolve(app: &App) -> Option<Self> {
         let exe = tauri::utils::platform::current_exe().ok()?;
         let node = exe.parent()?.join(if cfg!(windows) {
@@ -92,18 +112,37 @@ impl WorkerPaths {
         });
         let script = app
             .path()
-            .resolve("ncm-worker/worker.cjs", BaseDirectory::Resource);
+            .resolve("ncm-worker/plugin-host.cjs", BaseDirectory::Resource);
         #[cfg(dev)]
         let script = script.ok().filter(|path| path.is_file()).or_else(|| {
-            Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ncm-worker-runtime/worker.cjs"))
+            Some(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("ncm-worker-runtime/plugin-host.cjs"),
+            )
         });
         #[cfg(not(dev))]
-        let script = script.ok();
-        let temp = app.path().app_cache_dir().ok()?.join("ncm-worker");
+        let script = script.ok()?;
+
+        let builtin = app
+            .path()
+            .resolve("ncm-worker/plugins", BaseDirectory::Resource);
+        #[cfg(dev)]
+        let builtin = builtin.ok().filter(|path| path.is_dir()).or_else(|| {
+            Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ncm-worker-runtime/plugins"))
+        });
+        #[cfg(not(dev))]
+        let builtin = builtin.ok()?;
+
+        let user = app.path().app_data_dir().ok()?.join("plugins");
+        let state = app.path().app_config_dir().ok()?.join("plugins.json");
+        let temp = app.path().app_cache_dir().ok()?.join("plugin-host");
         Some(Self {
             node,
             script: script?,
             temp,
+            builtin: builtin?,
+            user,
+            state,
         })
     }
 
@@ -112,6 +151,7 @@ impl WorkerPaths {
             return None;
         }
         std::fs::create_dir_all(&self.temp).ok()?;
+        std::fs::create_dir_all(&self.user).ok()?;
         let mut command = Command::new(&self.node);
         #[cfg(windows)]
         command
@@ -125,6 +165,9 @@ impl WorkerPaths {
             .env("TMPDIR", &self.temp)
             .env("TMP", &self.temp)
             .env("TEMP", &self.temp)
+            .env("FLOZEN_PLUGIN_BUILTIN_DIR", &self.builtin)
+            .env("FLOZEN_PLUGIN_USER_DIR", &self.user)
+            .env("FLOZEN_PLUGIN_STATE_FILE", &self.state)
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
             .env_remove("NODE_TLS_REJECT_UNAUTHORIZED")
@@ -168,21 +211,29 @@ impl Session {
         }
         self.id += 1;
         #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
         struct Request<'a> {
             id: u64,
-            path: &'a str,
-            params: &'a HashMap<String, String>,
+            method: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            plugin_id: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            action: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            params: Option<&'a Value>,
         }
         let Ok(mut bytes) = serde_json::to_vec(&Request {
             id: self.id,
-            path: &job.path,
-            params: &job.params,
+            method: &job.method,
+            plugin_id: job.plugin_id.as_deref(),
+            action: job.action.as_deref(),
+            params: job.params.as_ref(),
         }) else {
-            let _ = job.reply.send(Err(RequestError::Failed));
+            let _ = job.reply.send(Err(CallError::new(RequestError::Failed)));
             return;
         };
         if bytes.len() > MAX_REQUEST_BYTES {
-            let _ = job.reply.send(Err(RequestError::Failed));
+            let _ = job.reply.send(Err(CallError::new(RequestError::Failed)));
             return;
         }
         bytes.push(b'\n');
@@ -233,10 +284,16 @@ impl Session {
                 reply = read_reply(&mut self.output, &mut self.partial_reply) => {
                     let Some(reply) = reply else { return false };
                     let Some((_, tx)) = self.pending.remove(&reply.id) else { return false };
-                    let result = match reply.kind {
-                        ReplyKind::Response(response) => Ok(response),
-                        ReplyKind::Unavailable => Err(RequestError::Unavailable),
-                        ReplyKind::Error => Err(RequestError::Failed),
+                    let result = if reply.ok {
+                        Ok(reply.result)
+                    } else {
+                        let code = match reply.code.as_deref() {
+                            Some("unavailable") => RequestError::Unavailable,
+                            Some("busy") => RequestError::Busy,
+                            Some("interrupted") => RequestError::Interrupted,
+                            _ => RequestError::Failed,
+                        };
+                        Err(CallError { code, detail: reply.error })
                     };
                     let _ = tx.send(result);
                     if self.pending.is_empty() {
@@ -249,7 +306,10 @@ impl Session {
 }
 
 // 不用会无限读到换行的读法；跨 select! 轮次保留已读片段，同时限制单条响应大小。
-async fn read_reply(output: &mut BufReader<ChildStdout>, partial: &mut Vec<u8>) -> Option<Reply> {
+async fn read_reply(
+    output: &mut BufReader<ChildStdout>,
+    partial: &mut Vec<u8>,
+) -> Option<HostReply> {
     loop {
         let chunk = output.fill_buf().await.ok()?;
         let end = chunk.iter().position(|&byte| byte == b'\n');
@@ -271,7 +331,7 @@ async fn read_reply(output: &mut BufReader<ChildStdout>, partial: &mut Vec<u8>) 
 }
 
 async fn supervise(
-    paths: WorkerPaths,
+    paths: PluginPaths,
     mut jobs: mpsc::Receiver<Job>,
     mut stop: oneshot::Receiver<()>,
 ) {
@@ -286,7 +346,9 @@ async fn supervise(
             continue;
         }
         let Some(mut session) = paths.spawn() else {
-            let _ = first.reply.send(Err(RequestError::Unavailable));
+            let _ = first
+                .reply
+                .send(Err(CallError::new(RequestError::Unavailable)));
             continue;
         };
         let stop_service = session.exchange(first, &mut jobs, &mut stop).await;
@@ -300,7 +362,7 @@ async fn supervise(
 }
 
 pub(super) fn setup(app: &App) {
-    let service = WorkerPaths::resolve(app).map(|paths| {
+    let service = PluginPaths::resolve(app).map(|paths| {
         let (jobs, receiver) = mpsc::channel(MAX_IN_FLIGHT * 2);
         let (shutdown, stop) = oneshot::channel();
         let task = async_runtime::spawn(supervise(paths, receiver, stop));
@@ -309,11 +371,11 @@ pub(super) fn setup(app: &App) {
             shutdown: Mutex::new(Some((shutdown, task))),
         }
     });
-    app.manage(NcmWorker(service));
+    app.manage(PluginRuntime(service));
 }
 
 pub(super) fn shutdown(app: &AppHandle) {
-    let Some(state) = app.try_state::<NcmWorker>() else {
+    let Some(state) = app.try_state::<PluginRuntime>() else {
         return;
     };
     let Some(service) = &state.0 else { return };
@@ -332,9 +394,44 @@ pub(super) fn shutdown(app: &AppHandle) {
     });
 }
 
+async fn send_job(
+    state: &State<'_, PluginRuntime>,
+    method: &str,
+    plugin_id: Option<&str>,
+    action: Option<&str>,
+    params: Option<Value>,
+    timeout: Duration,
+) -> Result<Value, CallError> {
+    let service = state
+        .0
+        .as_ref()
+        .ok_or_else(|| CallError::new(RequestError::Unavailable))?;
+    let deadline = Instant::now() + timeout;
+    let (reply, response) = oneshot::channel();
+    service
+        .jobs
+        .try_send(Job {
+            method: method.to_string(),
+            plugin_id: plugin_id.map(str::to_string),
+            action: action.map(str::to_string),
+            params,
+            deadline,
+            reply,
+        })
+        .map_err(|error| match error {
+            mpsc::error::TrySendError::Full(_) => CallError::new(RequestError::Busy),
+            mpsc::error::TrySendError::Closed(_) => CallError::new(RequestError::Unavailable),
+        })?;
+    time::timeout_at(deadline, response)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| CallError::new(RequestError::Interrupted))?
+}
+
 #[tauri::command]
 pub(super) async fn ncm_request(
-    state: State<'_, NcmWorker>,
+    state: State<'_, PluginRuntime>,
     path: String,
     params: HashMap<String, String>,
 ) -> Result<Response, RequestError> {
@@ -345,28 +442,112 @@ pub(super) async fn ncm_request(
             .iter()
             .map(|(key, value)| key.len().saturating_add(value.len()))
             .fold(0usize, usize::saturating_add)
-            > MAX_REQUEST_BYTES
+            > 64 * 1024
     {
         return Err(RequestError::Failed);
     }
-    let service = state.0.as_ref().ok_or(RequestError::Unavailable)?;
-    let deadline = Instant::now() + REQUEST_TIMEOUT;
-    let (reply, response) = oneshot::channel();
-    service
-        .jobs
-        .try_send(Job {
-            path,
-            params,
-            deadline,
-            reply,
-        })
-        .map_err(|error| match error {
-            mpsc::error::TrySendError::Full(_) => RequestError::Busy,
-            mpsc::error::TrySendError::Closed(_) => RequestError::Unavailable,
-        })?;
-    time::timeout_at(deadline, response)
+    let result = send_job(
+        &state,
+        "call",
+        Some("netease"),
+        Some("request"),
+        Some(json!({ "path": path, "params": params })),
+        Duration::from_secs(15),
+    )
+    .await
+    .map_err(|error| error.code)?;
+    serde_json::from_value(result).map_err(|_| RequestError::Failed)
+}
+
+#[tauri::command]
+pub(super) async fn plugin_list(state: State<'_, PluginRuntime>) -> Result<Value, String> {
+    send_job(&state, "list", None, None, None, Duration::from_secs(10))
         .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or(RequestError::Interrupted)?
+        .map_err(|error| error.message())
+}
+
+#[tauri::command]
+pub(super) async fn plugin_set_enabled(
+    state: State<'_, PluginRuntime>,
+    plugin_id: String,
+    enabled: bool,
+) -> Result<Value, String> {
+    send_job(
+        &state,
+        "set_enabled",
+        Some(&plugin_id),
+        None,
+        Some(json!({ "enabled": enabled })),
+        Duration::from_secs(10),
+    )
+    .await
+    .map_err(|error| error.message())
+}
+
+#[tauri::command]
+pub(super) async fn plugin_reload(
+    state: State<'_, PluginRuntime>,
+    plugin_id: String,
+) -> Result<Value, String> {
+    send_job(
+        &state,
+        "reload",
+        Some(&plugin_id),
+        None,
+        None,
+        Duration::from_secs(10),
+    )
+    .await
+    .map_err(|error| error.message())
+}
+
+#[tauri::command]
+pub(super) async fn plugin_call(
+    state: State<'_, PluginRuntime>,
+    plugin_id: String,
+    action: String,
+    params: Value,
+) -> Result<Value, String> {
+    if plugin_id.len() > 64 || action.len() > 64 {
+        return Err("invalid_request".to_string());
+    }
+    send_job(
+        &state,
+        "call",
+        Some(&plugin_id),
+        Some(&action),
+        Some(params),
+        REQUEST_TIMEOUT,
+    )
+    .await
+    .map_err(|error| {
+        if error.code_is_unavailable() {
+            "unavailable".to_string()
+        } else {
+            error.message()
+        }
+    })
+}
+
+#[tauri::command]
+pub(super) async fn plugin_read_ui(
+    state: State<'_, PluginRuntime>,
+    plugin_id: String,
+) -> Result<Value, String> {
+    send_job(
+        &state,
+        "read_ui",
+        Some(&plugin_id),
+        None,
+        None,
+        Duration::from_secs(10),
+    )
+    .await
+    .map_err(|error| error.message())
+}
+
+impl CallError {
+    fn code_is_unavailable(&self) -> bool {
+        matches!(self.code, RequestError::Unavailable)
+    }
 }

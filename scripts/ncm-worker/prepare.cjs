@@ -38,7 +38,7 @@ const installedWindowsX64 = {
     license: "d9c4eeda951d6d08f4aa1316b61aafcf67e6da5f79b18f8edeb56fa6abdc038c",
 }
 
-const tauriDir = path.resolve(__dirname, "../src-tauri")
+const tauriDir = path.resolve(__dirname, "../../src-tauri")
 const sourceDir = path.join(tauriDir, "ncm-worker")
 const runtimeDir = path.join(tauriDir, "ncm-worker-runtime")
 const binariesDir = path.join(tauriDir, "binaries")
@@ -186,10 +186,32 @@ async function prepareNode(target, release, temp) {
     return license
 }
 
+function sourceFiles() {
+    const files = []
+    const walk = (directory, prefix = "") => {
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+            if (entry.name === "node_modules") continue
+            if (entry.isDirectory()) {
+                walk(path.join(directory, entry.name), `${prefix}${entry.name}/`)
+                continue
+            }
+            if (entry.name === "package.json" || entry.name === "package-lock.json") {
+                continue
+            }
+            files.push({
+                path: `${prefix}${entry.name}`,
+                bytes: fs.readFileSync(path.join(directory, entry.name)),
+            })
+        }
+    }
+    walk(sourceDir)
+    return files.sort((left, right) => left.path.localeCompare(right.path))
+}
+
 function workerInputs() {
     const manifest = fs.readFileSync(path.join(sourceDir, "package.json"))
     const lock = fs.readFileSync(path.join(sourceDir, "package-lock.json"))
-    const entry = fs.readFileSync(path.join(sourceDir, "worker.cjs"))
+    const files = sourceFiles()
     const { packages } = JSON.parse(lock)
     if (!packages) throw new Error("The worker requires an npm lockfile with package metadata")
     for (const [name, metadata] of Object.entries(packages)) {
@@ -208,13 +230,13 @@ function workerInputs() {
             )
         }
     }
-    const key = createHash("sha256")
+    const digest = createHash("sha256")
         .update(JSON.stringify(installArgs))
         .update(manifest)
         .update("\0")
         .update(lock)
-        .digest("hex")
-    return { manifest, lock, entry, key }
+    for (const file of files) digest.update("\0").update(file.path).update("\0").update(file.bytes)
+    return { manifest, lock, files, key: digest.digest("hex") }
 }
 
 function installWorker(inputs, license, temp) {
@@ -225,7 +247,7 @@ function installWorker(inputs, license, temp) {
         readIfPresent(stamp)?.toString() === inputs.key && hasModulesDir(runtimeDir)
     const output = dependenciesUpToDate ? runtimeDir : path.join(temp, "worker")
     const resources = [
-        ["worker.cjs", inputs.entry],
+        ...inputs.files.map((file) => [file.path, file.bytes]),
         ["node-LICENSE.txt", fs.readFileSync(license)],
     ]
     if (!dependenciesUpToDate) {
@@ -249,7 +271,9 @@ function installWorker(inputs, license, temp) {
         const destination = path.join(output, name)
         if (readIfPresent(destination)?.equals(bytes)) continue
         const staged = path.join(temp, name)
+        fs.mkdirSync(path.dirname(staged), { recursive: true })
         fs.writeFileSync(staged, bytes)
+        fs.mkdirSync(path.dirname(destination), { recursive: true })
         fs.renameSync(staged, destination)
     }
     if (dependenciesUpToDate) {

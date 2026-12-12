@@ -1,10 +1,7 @@
 name: Desktop build and release
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
     tags: ['v*']
 
 permissions:
@@ -12,14 +9,37 @@ permissions:
 
 concurrency:
   group: desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: false
 
 env:
   BUILD_NODE_VERSION: '24.19.0'
 
 jobs:
+  prepare:
+    if: github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    name: Check version and prepare prerelease
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.BUILD_NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: Prepare a prerelease for this version
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/desktop-release.sh prepare
+
   build:
-    if: github.event_name != 'push' || !github.event.deleted
+    needs: prepare
     name: Build and verify ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -97,7 +117,6 @@ jobs:
         run: bash scripts/ci/desktop-bundles.sh stage "$TARGET" "$RUNNER_TEMP/desktop-installers"
 
       - uses: actions/upload-artifact@v6
-        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           name: desktop-${{ matrix.target }}
           path: ${{ runner.temp }}/desktop-installers/
@@ -105,12 +124,9 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  publish:
-    needs: build
-    if: >-
-      github.event_name == 'push' && github.ref_type == 'tag' &&
-      startsWith(github.ref, 'refs/tags/v') && !github.event.deleted &&
-      needs.build.result == 'success'
+  finalize:
+    needs: [prepare, build]
+    if: ${{ always() && needs.prepare.result == 'success' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     permissions:
@@ -126,47 +142,25 @@ jobs:
           package-manager-cache: false
 
       - uses: actions/download-artifact@v7
+        if: needs.build.result == 'success'
         with:
           pattern: desktop-*
           merge-multiple: false
           path: ${{ runner.temp }}/desktop-release
 
-      - name: Publish the complete release
-        shell: bash
+      - name: Publish the verified installers
+        id: publish
+        if: needs.build.result == 'success'
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(node -p "require('./package.json').version")
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match package version $version" >&2
-            exit 1
-          fi
+        run: bash scripts/ci/desktop-release.sh publish "$RUNNER_TEMP/desktop-release"
 
-          # Assign first so a failed inventory check is not hidden by mapfile.
-          paths=$(bash scripts/ci/desktop-bundles.sh list "$RUNNER_TEMP/desktop-release")
-          mapfile -t installers <<< "$paths"
-
-          notes=$(mktemp)
-          trap 'rm -f -- "$notes"' EXIT
-          if ! awk -v heading="## [$version]" '
-            index($0, heading) == 1 { found = 1; next }
-            found && /^## / { exit }
-            found { print; if (/[^[:space:]]/) content = 1 }
-            END { if (!content) exit 1 }
-          ' CHANGELOG.md > "$notes"; then
-            echo "No changelog entry with content for $version" >&2
-            exit 1
-          fi
-
-          # Refuse existing drafts as well as existing public releases.
-          existing=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
-          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$existing"; then
-            echo "A release or draft already exists for $GITHUB_REF_NAME" >&2
-            exit 1
-          fi
-
-          # gh uploads all assets to a draft before publishing; an upload
-          # failure cannot turn the draft into a partial public release.
-          gh release create "$GITHUB_REF_NAME" "${installers[@]}" \
-            --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$notes"
+      # Also handles download, inventory and upload failures after a green matrix.
+      - name: Keep the prerelease and add a warning
+        if: ${{ always() && steps.publish.outcome != 'success' }}
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/desktop-release.sh warn "$BUILD_RESULT"

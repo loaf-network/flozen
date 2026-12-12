@@ -2,7 +2,7 @@ const fs = require("fs")
 const path = require("path")
 const { execSync } = require("child_process")
 
-const cargoPath = path.resolve(__dirname, "../src-tauri/Cargo.toml")
+const cargoPath = path.resolve(__dirname, "../../src-tauri/Cargo.toml")
 const version = process.argv[2]
 
 if (!version) {
@@ -17,7 +17,7 @@ console.log(`Cargo.toml version -> ${version}`)
 
 try {
     execSync("cargo check --quiet", {
-        cwd: path.resolve(__dirname, "../src-tauri"),
+        cwd: path.resolve(__dirname, "../../src-tauri"),
         stdio: "ignore",
     })
     console.log("Cargo.lock updated")

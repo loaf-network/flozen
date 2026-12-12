@@ -1,18 +1,13 @@
 import { reactive, ref, watch } from "vue"
 import { toast } from "vue-sonner"
 import router from "@/router"
-import {
-    ncmSongUrl,
-    ncmLyric,
-    ncmScrobble,
-    ncmSubmitPlayState,
-    type SearchSong,
-    type SongUrlRes,
-} from "./api"
-import { parseLrc, getCurrentLine, type LyricLine } from "./lyrics"
+import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
+import { musicService, NETEASE_PROVIDER_ID, type Track } from "./providers"
+import { parseLyrics, getCurrentLine, type LyricLine } from "./lyrics"
 import { loadConfig } from "./store"
 import { getVipLevel, type VipLevel } from "./ncmActions"
 import { initMedia, updateMedia, clearMedia } from "./smtc"
+import { emitPlayerEvent } from "./plugins/events"
 import {
     loadPlayerSnapshot,
     savePlayerSnapshot,
@@ -283,6 +278,18 @@ const VIP_QUALITY_LIMIT: Record<VipLevel, PlayerState["quality"]> = {
     svip: "jymaster",
 }
 
+function songTrack(song: SearchSong): Track {
+    return {
+        id: song.providerTrackId ?? song.id,
+        providerId: song.providerId ?? NETEASE_PROVIDER_ID,
+        name: song.name,
+        artists: song.ar.map((artist) => ({ id: artist.id, name: artist.name })),
+        album: { id: song.al.id, name: song.al.name, coverUrl: song.al.picUrl },
+        duration: song.dt,
+        raw: song,
+    }
+}
+
 // 已探测过可用音质的歌曲缓存（songId → 可用最高档位），避免反复降级请求
 const qualityFallbackCache = new Map<number, PlayerState["quality"]>()
 
@@ -295,29 +302,39 @@ export async function resolveEffectiveQuality(): Promise<PlayerState["quality"]>
 }
 
 // 请求歌曲播放地址：按会员限制选择音质，服务器拒绝（无 url）时逐级降级并缓存
-async function fetchSongUrl(songId: number): Promise<{
+async function fetchSongUrl(song: SearchSong): Promise<{
     url: string | null
-    data?: SongUrlRes["data"]
+    data?: { url?: string | null; br?: number; fee?: number }[]
     quality: PlayerState["quality"]
 }> {
+    const providerId = song.providerId ?? NETEASE_PROVIDER_ID
+    const track = songTrack(song)
+    if (providerId !== NETEASE_PROVIDER_ID) {
+        const res = await musicService.songUrl(track, { quality: player.quality })
+        const data = [{ url: res.url, br: res.br, fee: res.fee }]
+        return { url: res.url, data, quality: player.quality }
+    }
+
     const config = await loadConfig()
+    const songId = song.id
     let q = qualityFallbackCache.get(songId) ?? (await resolveEffectiveQuality())
     for (;;) {
-        const res = await ncmSongUrl(songId, q, config.ncmCookie)
-        const d = res.data?.[0]
-        if (d?.url) {
+        const res = await musicService.songUrl(track, { quality: q, cookie: config.ncmCookie })
+        const d = { url: res.url, br: res.br, fee: res.fee }
+        const data = [d]
+        if (d.url) {
             qualityFallbackCache.set(songId, q)
-            return { url: d.url, data: res.data, quality: q }
+            return { url: d.url, data, quality: q }
         }
-        // VIP/付费/无版权歌曲（fee 非 0）或返回为空时不值得继续降级
-        if (d?.fee || !res.data?.length) {
+        // VIP/付费/无版权歌曲（fee 非 0）不继续降级
+        if (d.fee) {
             qualityFallbackCache.set(songId, q)
-            return { url: null, data: res.data, quality: q }
+            return { url: null, data, quality: q }
         }
         const idx = qualityIndex(q)
         if (idx <= 0) {
             qualityFallbackCache.set(songId, q)
-            return { url: null, data: res.data, quality: q }
+            return { url: null, data, quality: q }
         }
         q = QUALITY_OPTIONS[idx - 1].value
     }
@@ -362,6 +379,7 @@ function generateSessionId(): string {
 }
 
 async function scrobbleSong(song: SearchSong, time: number) {
+    if ((song.providerId ?? NETEASE_PROVIDER_ID) !== NETEASE_PROVIDER_ID) return
     try {
         const config = await loadConfig()
         if (!config.ncmCookie) return
@@ -372,6 +390,7 @@ async function scrobbleSong(song: SearchSong, time: number) {
 }
 
 async function submitPlayState(song: SearchSong, progress: number) {
+    if ((song.providerId ?? NETEASE_PROVIDER_ID) !== NETEASE_PROVIDER_ID) return
     // 必须在 await 之前占位并快照本次会话，避免事件重入或切歌时串用会话。
     const now = nowMs()
     if (now - lastSubmitTime < SUBMIT_INTERVAL) return
@@ -447,14 +466,17 @@ async function preloadNext() {
     const prefQuality = player.quality
     preloadingId = song.id
     try {
-        const [urlRes, lyricRes] = await Promise.all([fetchSongUrl(song.id), ncmLyric(song.id)])
+        const [urlRes, lyricRes] = await Promise.all([
+            fetchSongUrl(song),
+            musicService.lyric(songTrack(song)),
+        ])
         if (preloadingId !== song.id || player.quality !== prefQuality) return
         const url = urlRes.url
         if (url) {
             preloaded = {
                 songId: song.id,
                 url,
-                lyrics: parseLrc(lyricRes.lrc?.lyric ?? ""),
+                lyrics: parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric),
                 prefQuality,
                 quality: urlRes.quality,
             }
@@ -653,13 +675,17 @@ audio.addEventListener("seeked", () => {
 audio.addEventListener("play", () => {
     player.playing = !audio.paused
     publishProgress(true)
-    if (!audio.paused) void updateMedia({ isPlaying: true })
+    if (!audio.paused) {
+        emitPlayerEvent({ type: "play", song: lastPlayedSong })
+        void updateMedia({ isPlaying: true })
+    }
 })
 audio.addEventListener("playing", refreshSpectrum)
 audio.addEventListener("waiting", stopSpectrum)
 audio.addEventListener("pause", () => {
     if (!audio.paused) return // 上一音源的 pause 事件可能已经排队
     player.playing = false
+    emitPlayerEvent({ type: "pause", song: lastPlayedSong })
     stopSpectrum()
     publishProgress(true)
     if (!lastPlayedSong || !currentAudioSrc) return
@@ -746,6 +772,7 @@ function activateTrack(
     currentAudioSrc = audio.src
 
     lastPlayedSong = song
+    emitPlayerEvent({ type: "song-change", song })
     player.actualQuality = quality
     player.duration = song.dt / 1000
     player.currentTime = clampTime(seekTo)
@@ -784,7 +811,7 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
             activateTrack(song, cached.url, cached.quality, seekTo, cached.lyrics)
             return
         }
-        const { url, data: urlData, quality } = await fetchSongUrl(song.id)
+        const { url, data: urlData, quality } = await fetchSongUrl(song)
         if (seq !== loadSeq) return
         if (!url) {
             if (urlData?.[0]?.fee === 1) {
@@ -798,9 +825,9 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
             return
         }
         activateTrack(song, url, quality, seekTo)
-        const lyricRes = await ncmLyric(song.id)
+        const lyricRes = await musicService.lyric(songTrack(song))
         if (seq !== loadSeq) return
-        player.lyrics = parseLrc(lyricRes.lrc?.lyric ?? "")
+        player.lyrics = parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric)
         syncLyricIndex(true)
     } catch {
         if (seq === loadSeq) rollbackCurrentSong()
@@ -821,7 +848,8 @@ function startScrobbleTimer(song: SearchSong) {
 
 let loginRedirectTimer: ReturnType<typeof setTimeout> | null = null
 
-async function checkLoginBeforePlay(): Promise<boolean> {
+async function checkLoginBeforePlay(song?: SearchSong): Promise<boolean> {
+    if ((song?.providerId ?? NETEASE_PROVIDER_ID) !== NETEASE_PROVIDER_ID) return true
     try {
         const config = await loadConfig()
         if (!config.ncmCookie) {
@@ -840,8 +868,8 @@ async function checkLoginBeforePlay(): Promise<boolean> {
 }
 
 export async function play(song?: SearchSong) {
-    // 未登录时禁止所有播放操作
-    if (!(await checkLoginBeforePlay())) return
+    // 未登录时禁止网易云播放；第三方 Provider 由插件自行处理授权。
+    if (!(await checkLoginBeforePlay(song ?? player.currentSong ?? undefined))) return
 
     if (song) {
         player.currentSong = song

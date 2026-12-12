@@ -61,7 +61,7 @@ npm run lint:check
 
 ## 接口配置
 
-桌面安装包内置 Node.js 与 [NeteaseCloudMusicApiEnhanced](https://github.com/neteasecloudmusicapienhanced/api-enhanced)，无需另装 Node.js。Flozen 首次调用接口时启动进程，通过标准输入和输出调用 API 模块，不开启本地 HTTP 服务；空闲 60 秒后回收进程。这省掉了远程代理的一跳，但仍需联网访问网易云。
+桌面安装包内置 Node.js 与 [NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi)，无需另装 Node.js。Flozen 首次调用接口时启动唯一的 plugin-host 进程，通过标准输入和输出分发到内置网易云插件，不开启本地 HTTP 服务；空闲 60 秒后回收进程。这省掉了远程代理的一跳，但仍需联网访问网易云。
 
 `VITE_API_NCM_BASE` 供浏览器开发使用。桌面端只在本地进程不可用或管道中断时，使用它重试不带凭据的公开读取；扫码登录、带 Cookie 的请求和写操作不会自动转发到远程服务。可在 `.env` 中配置自建的兼容服务。
 
@@ -71,9 +71,11 @@ npm run lint:check
 
 ## 跨平台构建与发布
 
-[GitHub Actions](.github/workflows/release.yml) 在 PR 和主分支提交上运行 Windows x64、macOS Intel / Apple 芯片、Linux x64 的原生检查和打包，不发布。Windows 产物为 MSI 和 NSIS，macOS 为两个架构各一份 DMG，Linux 为 DEB 和 AppImage。
+[GitHub Actions](.github/workflows/release.yml) 只在新版本标签推送到 GitHub 时打包，普通分支推送和 PR 不触发。`npm run release` 只在本地更新版本和变更日志、创建提交与 `v<版本号>` 标签。
 
-`npm run release` 只在本地更新版本和变更日志、创建提交与 `v<版本号>` 标签。只有将匹配项目版本且有对应变更日志的标签推送到 GitHub，才会进入发布流程。四个构建全部成功、六份安装包全部通过校验后才发布。已有同名 Release（含草稿）不会被覆盖。
+确认标签与项目版本一致且有对应变更日志后，流程先创建预发行，再构建并校验六份安装包：Windows x64 的 MSI 和 NSIS、macOS Intel 和 Apple 芯片的两份 DMG、Linux x64 的 DEB 和 AppImage。六份安装包全部上传，且文件名、大小与 SHA-256 校验一致后，正式版本才会移除预发行标记；`-beta` 等版本仍标为预发行。构建、校验或上传失败时，保留预发行标记，并在变更日志前添加警告和 Actions 记录链接。
+
+可重新运行同一标签的发布工作流重试未通过的预发行；不会覆盖已有的正式版、草稿或由其他流程创建的预发行。
 
 ## 说明
 
@@ -83,7 +85,7 @@ npm run lint:check
 
 ## 致谢
 
-- [NeteaseCloudMusicApiEnhanced](https://github.com/neteasecloudmusicapienhanced/api-enhanced)
+- [NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi)
 - [SPlayer](https://github.com/SPlayer-Dev/SPlayer)
 - [Mineradio](https://github.com/XxHuberrr/Mineradio)
 

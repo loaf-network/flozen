@@ -154,7 +154,7 @@ async function fetchRealIP() {
             <SettingsGroup label="网络" name="network">
                 <SettingsRow
                     title="网络标识（realIP）"
-                    description="仅请求远程接口时附加的公网 IP。本地网易云进程不使用此设置；留空保存即恢复自动获取。"
+                    description="仅请求远程接口时附加的公网 IP，自动获取使用国内接口。本地网易云进程不使用此设置；留空保存即恢复自动获取。"
                     stacked
                 >
                     <div class="flex items-center gap-2">

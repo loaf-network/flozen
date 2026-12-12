@@ -4,6 +4,7 @@ const pageCache = {
     keyword: "",
     total: 0,
     view: "grid" as "grid" | "list",
+    provider: "",
 }
 let searchSeq = 0
 </script>
@@ -13,7 +14,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { CloudOff, LayoutGrid, List, RotateCw, Search, SearchX } from "@lucide/vue"
 import { toast } from "vue-sonner"
-import { ncmSearch, ncmSearchSuggest, type SearchSong } from "@/lib/api"
+import { ncmSearchSuggest, type SearchSong } from "@/lib/api"
+import { musicService, NETEASE_PROVIDER_ID, type MusicProvider, type Track } from "@/lib/providers"
 import { addToQueue, moveQueueItem, play, player } from "@/lib/player"
 import { isSongLiked, toggleLike } from "@/lib/ncmActions"
 import { searchState } from "@/lib/searchState"
@@ -24,10 +26,11 @@ import AppInput from "@/components/kit/AppInput.vue"
 import AppSegmented from "@/components/kit/AppSegmented.vue"
 import AppSkeleton from "@/components/kit/AppSkeleton.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
+import AppMenu from "@/components/kit/AppMenu.vue"
 import SectionHeader from "@/components/kit/SectionHeader.vue"
 import SearchRankings from "@/components/search/SearchRankings.vue"
-import SongGrid from "@/components/SongGrid.vue"
-import SongRow from "@/components/SongRow.vue"
+import SongGrid from "@/components/search/SongGrid.vue"
+import SongRow from "@/components/song/SongRow.vue"
 
 const router = useRouter()
 const route = useRoute()
@@ -47,6 +50,8 @@ const error = ref("")
 const moreError = ref(false)
 const totalCount = ref(pageCache.total)
 const view = ref<string>(pageCache.view)
+const availableProviders = ref<MusicProvider[]>([])
+const selectedProvider = ref(pageCache.provider || NETEASE_PROVIDER_ID)
 const likedIds = ref<Set<number>>(new Set())
 const checkedIds = new Set<number>()
 
@@ -85,6 +90,66 @@ const viewOptions = [
     { value: "grid", label: "网格", icon: LayoutGrid },
     { value: "list", label: "列表", icon: List },
 ]
+const currentProvider = computed(
+    () =>
+        availableProviders.value.find((provider) => provider.id === selectedProvider.value) ?? null,
+)
+const providerLabel = computed(() => currentProvider.value?.name ?? "网易云音乐")
+const providerItems = computed(() =>
+    availableProviders.value.map((provider) => ({ key: provider.id, label: provider.name })),
+)
+
+/** 把任意 Provider 的轨道 ID 映射成稳定的数字，兼容只接受数字 ID 的播放器/队列。 */
+function trackNumericId(track: Track): number {
+    const numeric = typeof track.id === "number" ? track.id : Number(track.id)
+    if (Number.isFinite(numeric)) return numeric
+    let hash = 2166136261
+    const source = `${track.providerId}:${String(track.id)}`
+    for (let i = 0; i < source.length; i += 1) {
+        hash = Math.imul(hash ^ source.charCodeAt(i), 16777619)
+    }
+    return hash >>> 0 || 1
+}
+
+function trackToSearchSong(track: Track): SearchSong {
+    return {
+        id: trackNumericId(track),
+        providerId: track.providerId,
+        providerTrackId: track.id,
+        name: track.name,
+        ar: track.artists.map((artist) => ({
+            id: typeof artist.id === "number" ? artist.id : 0,
+            name: artist.name,
+        })),
+        al: {
+            id: typeof track.album?.id === "number" ? track.album.id : 0,
+            name: track.album?.name ?? "",
+            picUrl: track.album?.coverUrl ?? "",
+        },
+        dt: track.duration ?? 0,
+    }
+}
+
+async function loadProviders() {
+    try {
+        availableProviders.value = await musicService.providers()
+    } catch {
+        availableProviders.value = []
+    }
+    if (!availableProviders.value.some((provider) => provider.id === selectedProvider.value)) {
+        selectedProvider.value = NETEASE_PROVIDER_ID
+        pageCache.provider = selectedProvider.value
+    }
+}
+
+function onProviderSelect(key: string) {
+    if (!availableProviders.value.some((provider) => provider.id === key)) return
+    selectedProvider.value = key
+    pageCache.provider = key
+    searchState.suggests = []
+    suggestOpen.value = false
+    if (pageCache.keyword) void doSearch(pageCache.keyword)
+}
 
 function isLiked(id: number) {
     return likedIds.value.has(id)
@@ -99,7 +164,11 @@ function applyLike(id: number, liked: boolean) {
 
 // 逐首水合喜欢状态：isSongLiked 内部会缓存整张 likelist，后续调用为 O(1)
 async function syncLikes(songs: SearchSong[]) {
-    const fresh = songs.filter((song) => !checkedIds.has(song.id))
+    const fresh = songs.filter(
+        (song) =>
+            (song.providerId ?? NETEASE_PROVIDER_ID) === NETEASE_PROVIDER_ID &&
+            !checkedIds.has(song.id),
+    )
     if (fresh.length === 0) return
     const flags = await Promise.all(fresh.map((song) => isSongLiked(song.id).catch(() => false)))
     const next = new Set(likedIds.value)
@@ -112,6 +181,10 @@ async function syncLikes(songs: SearchSong[]) {
 }
 
 async function onLike(song: SearchSong) {
+    if ((song.providerId ?? NETEASE_PROVIDER_ID) !== NETEASE_PROVIDER_ID) {
+        toast.error("当前音源不支持在网易云收藏歌曲。")
+        return
+    }
     const wasLiked = likedIds.value.has(song.id)
     checkedIds.add(song.id)
     applyLike(song.id, !wasLiked)
@@ -153,6 +226,10 @@ function onMenu(key: string, song: SearchSong) {
 }
 
 async function fetchSuggest(keyword: string) {
+    if (selectedProvider.value !== NETEASE_PROVIDER_ID) {
+        searchState.suggests = []
+        return
+    }
     const seq = ++suggestSeq
     try {
         const res = await ncmSearchSuggest(keyword)
@@ -198,13 +275,16 @@ async function doSearch(keyword: string) {
     loading.value = true
     scroller?.scrollTo({ top: 0 })
     try {
-        const res = await ncmSearch(q, PAGE_SIZE, 0)
+        const res = await musicService.search(selectedProvider.value, q, {
+            limit: PAGE_SIZE,
+            offset: 0,
+        })
         if (seq !== searchSeq) return
-        const songs = res.result?.songs ?? []
+        const songs = res.tracks.map(trackToSearchSong)
         searchState.results = songs
         searchState.offset = songs.length
         searchState.hasMore = songs.length >= PAGE_SIZE
-        totalCount.value = res.result?.songCount ?? songs.length
+        totalCount.value = res.total ?? songs.length
         pageCache.total = totalCount.value
         void syncLikes(songs)
     } catch {
@@ -230,9 +310,12 @@ async function loadMore() {
     loadingMore.value = true
     moreError.value = false
     try {
-        const res = await ncmSearch(q, MORE_SIZE, searchState.offset)
+        const res = await musicService.search(selectedProvider.value, q, {
+            limit: MORE_SIZE,
+            offset: searchState.offset,
+        })
         if (seq !== searchSeq) return
-        const more = res.result?.songs ?? []
+        const more = res.tracks.map(trackToSearchSong)
         searchState.offset += more.length
         searchState.results = [...searchState.results, ...more]
         searchState.hasMore = more.length >= MORE_SIZE
@@ -416,6 +499,7 @@ watch(
 )
 
 onMounted(() => {
+    void loadProviders()
     scroller = (rootEl.value?.closest(".app-main") as HTMLElement | null) ?? null
     scroller?.addEventListener("scroll", onScrollTrack, { passive: true })
     window.addEventListener("keydown", onGlobalKey)
@@ -461,7 +545,7 @@ onBeforeUnmount(() => {
 <template>
     <div ref="rootEl" data-page="search" class="page">
         <div class="search-toolbar hairline-b" data-part="search-toolbar">
-            <div class="search-inner">
+            <div class="search-inner flex items-center gap-2">
                 <div ref="searchWrap" class="search-box">
                     <AppInput
                         v-model="searchState.query"
@@ -534,6 +618,18 @@ onBeforeUnmount(() => {
                         </div>
                     </Transition>
                 </div>
+                <AppMenu
+                    :items="providerItems"
+                    align="left"
+                    :label="`切换音源，当前 ${providerLabel}`"
+                    @select="onProviderSelect"
+                >
+                    <template #trigger>
+                        <AppButton variant="plain" size="sm" class="shrink-0">
+                            {{ providerLabel }}
+                        </AppButton>
+                    </template>
+                </AppMenu>
             </div>
         </div>
 
@@ -698,6 +794,7 @@ onBeforeUnmount(() => {
 
 .search-box {
     position: relative;
+    flex: 1 1 auto;
     width: 100%;
     max-width: 380px;
     margin: 0;

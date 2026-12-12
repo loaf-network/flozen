@@ -26,6 +26,3 @@ dist-ssr
 # ai agent
 .mimocode
 .reasonix
-
-# local ncm api build workspace
-.ncm-api-build/

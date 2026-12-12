@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { CornerDownLeft, Search } from "@lucide/vue"
+import { toast } from "vue-sonner"
 import { ncmSearch, type SearchSong } from "@/lib/api"
 import { play, playHistory, playQueue } from "@/lib/player"
+import { webUiManager, type WebPluginCommand } from "@/lib/plugins"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
 
@@ -23,6 +25,18 @@ const items = computed<SearchSong[]>(() =>
 )
 
 const hint = computed(() => (query.value.trim() ? "搜索网易云曲库" : "最近播放"))
+
+const pluginCommands = computed<WebPluginCommand[]>(() => {
+    const keyword = query.value.trim().toLowerCase()
+    if (!keyword) return []
+    return webUiManager.commands.value
+        .filter(
+            (command) =>
+                command.title.toLowerCase().includes(keyword) ||
+                command.description?.toLowerCase().includes(keyword),
+        )
+        .slice(0, 4)
+})
 
 watch(open, async (value) => {
     if (!value) {
@@ -79,6 +93,15 @@ async function choose(song: SearchSong | undefined) {
     open.value = false
     if (fromSearch) await playQueue(list, Math.max(index, 0))
     else await play(song)
+}
+
+async function runPluginCommand(command: WebPluginCommand) {
+    open.value = false
+    try {
+        await command.run()
+    } catch (error) {
+        toast.error(`插件命令执行失败：${error instanceof Error ? error.message : String(error)}`)
+    }
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -194,8 +217,36 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                             />
                         </button>
 
+                        <template v-if="pluginCommands.length">
+                            <p class="t-callout px-2 pt-2 pb-1 text-muted-foreground">插件命令</p>
+                            <button
+                                v-for="command in pluginCommands"
+                                :key="command.key"
+                                type="button"
+                                class="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-accent"
+                                @click="runPluginCommand(command)"
+                            >
+                                <span
+                                    class="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"
+                                >
+                                    <CornerDownLeft :size="12" />
+                                </span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate text-[12.5px] font-medium">
+                                        {{ command.title }}
+                                    </span>
+                                    <span
+                                        v-if="command.description"
+                                        class="t-callout block truncate text-muted-foreground"
+                                    >
+                                        {{ command.description }}
+                                    </span>
+                                </span>
+                            </button>
+                        </template>
+
                         <p
-                            v-if="items.length === 0 && !loading"
+                            v-if="items.length === 0 && pluginCommands.length === 0 && !loading"
                             class="px-2 py-6 text-center text-[12px] text-subtle"
                         >
                             {{ query.trim() ? "没有找到相关歌曲" : "还没有播放记录，试着搜索一首" }}

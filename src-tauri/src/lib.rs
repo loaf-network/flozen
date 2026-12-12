@@ -1,5 +1,5 @@
 #[cfg(desktop)]
-mod ncm_worker;
+mod plugin_runtime;
 #[cfg(mobile)]
 mod smtc_mobile;
 
@@ -148,7 +148,7 @@ pub fn run() {
     builder
         .setup(|app| {
             #[cfg(desktop)]
-            ncm_worker::setup(app);
+            plugin_runtime::setup(app);
             #[cfg(mobile)]
             {
                 use tauri_plugin_media_session::MediaSessionExt;
@@ -160,7 +160,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_platform,
             #[cfg(desktop)]
-            ncm_worker::ncm_request,
+            plugin_runtime::ncm_request,
+            #[cfg(desktop)]
+            plugin_runtime::plugin_list,
+            #[cfg(desktop)]
+            plugin_runtime::plugin_set_enabled,
+            #[cfg(desktop)]
+            plugin_runtime::plugin_reload,
+            #[cfg(desktop)]
+            plugin_runtime::plugin_call,
+            #[cfg(desktop)]
+            plugin_runtime::plugin_read_ui,
             #[cfg(not(desktop))]
             ncm_request,
             #[cfg(target_os = "windows")]
@@ -179,7 +189,7 @@ pub fn run() {
         .run(|_app, _event| {
             #[cfg(desktop)]
             if let tauri::RunEvent::Exit = _event {
-                ncm_worker::shutdown(_app);
+                plugin_runtime::shutdown(_app);
             }
         });
 }

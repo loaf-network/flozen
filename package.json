@@ -10,7 +10,7 @@
         "lint": "eslint . && prettier --write .",
         "lint:check": "eslint . && prettier --check .",
         "tauri": "tauri",
-        "prepare:ncm-worker": "node scripts/prepare-ncm-worker.cjs",
+        "prepare:ncm-worker": "node scripts/ncm-worker/prepare.cjs",
         "release": "release-it"
     },
     "dependencies": {

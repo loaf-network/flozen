@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SongCard from "./SongCard.vue"
-import AppSkeleton from "./kit/AppSkeleton.vue"
-import AppSpinner from "./kit/AppSpinner.vue"
+import AppSkeleton from "@/components/kit/AppSkeleton.vue"
+import AppSpinner from "@/components/kit/AppSpinner.vue"
 import type { SearchSong } from "@/lib/api"
 
 withDefaults(

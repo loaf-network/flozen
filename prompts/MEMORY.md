@@ -8,6 +8,7 @@
 
 - `USER_INTERFACE.md` — UI 界面
 - `NCM_API.md` — 网易云音乐 API 文档
+- `PLUGIN_API.md` — 插件清单、隔离模式与 Provider 动作契约
 
 ## 通用规则
 
@@ -31,8 +32,8 @@
 
 - vue-router v4，安装: `npm install vue-router@4 --legacy-peer-deps`
 - Tauri Store: `@tauri-apps/plugin-store` (npm) + `tauri-plugin-store` (Rust)
-- NCM API：桌面首选 Tauri `ncm_request` + Node 标准输入输出，浏览器或符合条件的公开读取降级才使用 `VITE_API_NCM_BASE`。
-- NCM realIP：仅远程请求附加；自动获取结果缓存于 Store，不阻塞请求。本地进程不使用该参数。
+- NCM API：桌面首选 Tauri `ncm_request` → 内置 `netease` 插件 → 单 plugin-host Node 进程（JSON-lines 标准输入输出）；浏览器或符合条件的公开读取降级才使用 `VITE_API_NCM_BASE`。
+- NCM realIP：仅远程请求附加；自动获取使用国内 IP 接口（myip.ipip.net / uapis.cn），结果缓存于 Store，不阻塞请求。本地进程不使用该参数。
 - NCM 二维码登录: `/login/qr/key` → `/login/qr/create` → 轮询 `/login/qr/check`
 - NCM 用户信息: `getNcmAccount(cookie)`
 - NCM 退出登录: `ncmLogout()`（调用 `/logout` 接口）
@@ -41,17 +42,19 @@
 - NCM 听歌打卡: `ncmScrobble(id, sourceid, time)`（播放30秒后调用）/ `ncmSubmitPlayState(id, progress)`（每30秒提交播放状态，含 sessionId 会话追踪）
 - NCM API 字段名: 搜索结果使用 `ar`(artists) / `al`(album) / `dt`(duration)，不是 `artists` / `album` / `duration`
 - API 已模块化: `src/lib/api/request.ts`（通用 POST）+ `ncm.ts`（NCM Provider）+ `index.ts`（统一导出）
+- **插件系统（v1）**: `src-tauri/src/plugin_runtime.rs` 监督唯一 `plugin-host.cjs`；内置 `src-tauri/ncm-worker/plugins/netease`，用户插件在 `appData/Flozen/plugins/`；`shared`/`worker`/`process` 为 Node 隔离模式，`web` 只做 UI，均非安全沙箱；清单与动作契约见 `prompts/PLUGIN_API.md`
+- NCM 包已从 `@neteasecloudmusicapienhanced/api` 迁移到 `@mf-creations/neteasecloudmusicapi@4.42.1`；插件宿主/管理页入口 `src/lib/plugins/` 与 `src/pages/settings/Plugins.vue`
 - Tauri 项目 JSON/Rust 文件不能有 BOM
 - PowerShell 不支持 `head`，用 `Select-Object -First N`
 - ESLint + Prettier: `eslint.config.js` (flat config) + `.prettierrc` (4 空格缩进)，`npm run lint` 纠错+格式化
-- 页面过渡动画: `router.beforeEach` 按路径深度设 `meta.transition`（slide-left/right/fade/player），App.vue + AppLayout.vue 用 `<Transition :name>` 包裹 `<RouterView v-slot>`
+- 页面过渡动画: `router.beforeEach` 按路径深度设 `meta.transition`（slide-left/right/fade/player），App.vue + shell/AppLayout.vue 用 `<Transition :name>` 包裹 `<RouterView v-slot>`
 - 播放器架构: `src/lib/player.ts` 导出 `player` reactive 单例（非 composable），全局共享 Audio 实例
-- 歌词 LRC 格式: `[mm:ss.xx]歌词内容`，parseLrc 正则解析并排序，getCurrentLine 二分查找当前行
+- 歌词 LRC 格式: `[mm:ss.xx]歌词内容`，`parseLrc` 支持单行多时间戳并排序；`parseLyrics(lrc, tlyric?)` 按相近时间（±0.5s）合并翻译；`getCurrentLine` 查找当前行
 - Tauri 窗口 API: `@tauri-apps/api/window` 的 `appWindow.minimize()` / `appWindow.close()`，ZenIsland 中用动态 import 避免非 Tauri 环境报错
 - **AGENTS.md 规定**：用户未要求时不做 review（仅确保代码无编译错误即可）；禁止修改 .github/workflows/ 的 CI 配置（除非任务明确要求）；每次代码修改后必须 `npm run lint`
 - node 由 **fnm** 管理（winget 安装，FNM_DIR=`%APPDATA%\fnm`，default v24.19.0，PATH 中无 node/npm）。PowerShell 跑 lint 需用：`cmd /c "set PATH=%APPDATA%\fnm\node-versions\v24.19.0\installation;%PATH%&& npm run lint"`（直接 `fnm env | Invoke-Expression` 或 `$env:PATH=` 会被工具判定「状态变更+验证」拦截；`fnm exec` 能跑 node 但 spawn 不到 npm）
 - NCM 歌曲 URL: `/song/url/v1`, level 参数控制音质（standard/higher/exhigh/lossless/hires）
-- NCM 歌词: `/lyric`, 返回 `lrc.lyric`（LRC 格式字符串）
+- NCM 歌词: `/lyric`, 返回 `lrc.lyric`（LRC 原文）与可选 `tlyric.lyric`（翻译歌词）
 - NCM 歌单: `/user/playlist`（用户歌单列表）, `/playlist/detail`（含部分 tracks）, `/playlist/track/all`（全部 tracks）, `/playlist/create`, `/playlist/delete`, `/playlist/tracks?op=add|del`
 - 歌单内存缓存（playlistCache.ts）: getCachedDetail/setCachedDetail + getCachedList/setCachedList，TTL 10 分钟，detail 条目带 `complete` 标记（部分列表不得覆盖完整列表），避免每次访问都请求 Vercel serverless（冷启动慢）；手动刷新按钮和新建歌单后 force=true 绕过缓存
 - 播放队列拖拽排序 moveQueueItem: 移除项后 splice 插入目标位置，queueIndex 同步规则——`from===queueIndex→to`；`from<queueIndex && to>=queueIndex → -1`；`from>queueIndex && to<=queueIndex → +1`
@@ -65,11 +68,12 @@
 
 ### 2026-12-12 主分支整合与体验优化
 
-- **本地网易云**：`358e355` 已入本地 `main`。Node 24.19.0 / API 4.42.0 通过 Tauri 管道按需调用模块，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。关于页显示内置 NCM API 版本，直接读取 worker 的依赖声明。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
+- **本地网易云**：Node 24.19.0 / `@mf-creations/neteasecloudmusicapi` 4.42.1 通过单个 plugin-host 按需加载内置 `netease` 插件，无监听端口，空闲 60 秒回收；仅公开、无凭据的读取可降级。关于页显示内置 NCM API 版本，直接读取插件依赖声明。单独 `cargo check` 前先 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。旧 HTTP 原型 `2d11ea1` 和其它旧分支归档于 `.git/archive/flozen-before-main.bundle`，不进入主线历史。
 - **账号和首页**：共享配置快照和可观察会话；扫码逐次轮询，账号切换后丢弃旧结果。已登录用 `/recommend/resource`，访客用 `/personalized`。首页保留封面 Banner、听歌历史与推荐；侧栏提示脱离裁切且支持键盘焦点。
 - **搜索**：四榜默认横向并列为一排，窄窗仅榜单区域横向滚动；空搜索时并行加载，各取前 15 项，公开预览缓存 10 分钟。歌曲榜保留封面和歌手，热搜不显示封面，前三名用金、银蓝、铜区分。
 - **播放开销**：用 `timeupdate` 采样代替逐帧全局刷新，结构快照与小型进度对象分存；两处频谱共享采样，窗口隐藏或开启减少动态效果时停绘。11 秒合成测试：进度状态 660→44 次、全局 rAF 661→0、周期写 91,020→65 字节（JSON 载荷，非整机 CPU 或内存）。已恢复原版聚焦歌词；用 Chromium 测试数据确认字号、模糊、悬停、长句居中与手动滚动后恢复跟随。
-- **发布**：PR、`main`、`v*` tag 使用四个原生构建目标；macOS 挂载 DMG，Linux 解包 DEB/AppImage 冒烟验证。只有 tag 且六份资产齐全才发布；`npm run release` 仅本地提交和打标签。Windows worker 与 Rust 编译已验证，macOS/Linux 待 Actions 首跑。
+- **歌词体验**：`PlayerSlider` 修复整块锚点平移造成的横向溢出（现无横向滚动条）；歌词行固定最小高度，句间切换只过渡字号/模糊/颜色/透明度，不再触发布局跳动；外语歌词显示 NCM `tlyric` 译文。
+- **发布**：只有新推送的 `v*` 标签触发四个原生构建，PR 和分支推送不耗用打包资源。版本与变更日志检查通过后先创建预发行，六份安装包都校验并上传后正式版本才转正；失败保留预发行，按 v1.2.0 的样式加警告并保留变更日志。`npm run release` 仅本地提交和打标签。
 
 ### 较早改动
 
@@ -85,25 +89,25 @@
 src/
 ├── router/index.ts
 ├── pages/
+│   ├── Splash.vue               # 启动页（检查引导状态）
 │   ├── Landing.vue              # 首次引导（扫码/Cookie）
 │   ├── Home.vue                 # 首页（Banner + 听歌历史 + 发现内容）
 │   ├── Player.vue               # 全屏播放页（流体背景，受保护）
 │   ├── Search.vue               # 搜索（建议/热搜/网格列表/无限滚动）
 │   ├── Settings.vue             # 设置入口
 │   ├── PlaylistDetail.vue       # 歌单列表 + 详情
-│   └── settings/                # LNProfile, 3RDAccount, Appearance, Privacy, Toolbox, About
+│   └── settings/                # LNProfile, 3RDAccount, Appearance, Privacy, Toolbox, About, Plugins
 ├── components/
 │   ├── kit/                     # 自研设计系统（20 个组件）
-│   ├── shell/                   # TitleBar / AppSidebar / CommandPalette
+│   ├── shell/                   # AppLayout / TitleBar / AppSidebar / CommandPalette
 │   ├── player/                  # PlayerControls / PlayerSlider / AddToPlaylistDialog / PlayQueuePanel
 │   ├── settings/                # SettingsGroup / SettingsRow / AccentSwatch
-│   ├── discover/                # PlaylistCard / SectionError
-│   ├── home/                    # HomeBanner / HistoryStrip / DiscoverFeed / types
-│   ├── AppLayout.vue
-│   ├── SplashScreen.vue
-│   ├── SongCard.vue / SongGrid.vue / SongRow.vue
+│   ├── home/                    # HomeBanner / HistoryStrip / DiscoverFeed / PlaylistCard / types
+│   ├── search/                  # SearchRankings / SongCard / SongGrid
+│   ├── song/                    # SongRow
 ├── lib/
 │   ├── api/                     # request.ts + ncm.ts + index.ts
+│   ├── plugins/                 # PluginManager（列表/启停/重载/调用）
 │   ├── player.ts                # 全局播放器 Store
 │   ├── playerPersist.ts
 │   ├── store.ts                 # Tauri Store + 主题/外观 + loadConfig 缓存
@@ -116,6 +120,9 @@ src/
 │   ├── gpu.ts
 │   ├── version.ts
 │   └── utils.ts
+src-tauri/
+├── src/plugin_runtime.rs        # 单 plugin-host 监督器
+└── ncm-worker/                  # plugin-host.cjs + worker/process entry + 内置 netease 插件
 ```
 
 ### 路由
@@ -135,6 +142,7 @@ src/
     - `/app/settings/appearance` → 外观
     - `/app/settings/privacy` → 隐私
     - `/app/settings/toolbox` → 工具箱
+    - `/app/settings/plugins` → 插件管理
     - `/app/settings/about` → 关于
 
 ### 设计风格（Apple HIG + Liquid Glass）
@@ -182,7 +190,7 @@ src/
 - ~~外部链接未用 opener~~ **（此条已推翻，勿采信）**：曾判断 About/LNProfile 的 `<a target="_blank">` 无法唤起系统浏览器、需改 `openUrl()`。**实际能正常工作**：opener 插件默认注入 JS 拦截 `_blank` 点击并转交系统浏览器（源码已核实，Cargo.lock 锁定 2.5.4 已越过 2.5.1 的同源 bug）。当前写法无需改动；唯一已知限制是 macOS 上 `Cmd+点击` 因 metaKey 提前 return 而不走该逻辑。
 - `csp: null`（tauri.conf.json）完全关闭 CSP，而应用会载入任意 NCM CDN 图片/音频。
 - `.env` 仍被 git 跟踪（历史两次提交）。建议 `.env.example` + untrack。
-- 第三方出站请求与「零追踪」诉求存在张力：启动时探测公网 IP（ipify/ipinfo/ipip 三源）、AppHeader 每次挂载请求 hitokoto.cn。前者是 NCM API 功能所需，后者纯装饰，可考虑本地化或做开关。
+- 第三方出站请求与「零追踪」诉求存在张力：启动时通过国内接口探测公网 IP（myip.ipip.net / uapis.cn）、AppHeader 每次挂载请求 hitokoto.cn。前者是 NCM API 功能所需，后者纯装饰，可考虑本地化或做开关。
 - `loadConfig()` 每次调用都对 6 个 key 逐个 `await s.get()`（约 6 次 IPC），却在每次切歌/打卡/查会员/查喜欢时被调用。建议加内存缓存 + 失效通知。
 
 **其他小问题**：`audio` 的 error 事件只置 `loading=false`，播放中断静默无提示；shuffle 下 `prev()` 是随机跳而非真实历史回退（无 back-stack）；`qualityFallbackCache` 仅在 setQuality 时清空，会员状态中途变更后仍读旧档位。

@@ -131,7 +131,7 @@ function onKeydown(e: KeyboardEvent) {
     >
         <div class="ps-rail" aria-hidden="true">
             <div class="ps-fill" />
-            <div class="ps-anchor"><div class="ps-thumb" /></div>
+            <div class="ps-thumb" />
         </div>
     </div>
 </template>
@@ -163,23 +163,19 @@ function onKeydown(e: KeyboardEvent) {
     background: var(--media-rail);
     pointer-events: none;
 }
-.ps-fill,
-.ps-anchor {
+.ps-fill {
     position: absolute;
     inset: 0;
-}
-.ps-fill {
     border-radius: inherit;
     background: var(--media-fg);
     transform: scaleX(var(--ps-value));
     transform-origin: left;
 }
-.ps-anchor {
-    transform: translateX(calc(var(--ps-value) * 100%));
-}
 .ps-thumb {
     position: absolute;
     top: 50%;
+    /* 直接按轨道宽度定位，避免整块锚点平移把父级撑出横向滚动条 */
+    left: clamp(5px, calc(var(--ps-value) * 100%), calc(100% - 5px));
     width: 10px;
     height: 10px;
     border-radius: 50%;

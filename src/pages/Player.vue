@@ -21,6 +21,7 @@ let returnTimer: ReturnType<typeof setTimeout> | null = null
 
 const allLines = computed(() => player.lyrics)
 const currentIdx = computed(() => player.currentLyricIndex)
+const hasTranslations = computed(() => player.lyrics.some((line) => line.translation))
 
 function autoScroll(smooth = true) {
     if (userScrolling.value || document.hidden) return
@@ -31,17 +32,6 @@ function autoScroll(smooth = true) {
     // 只移动歌词滚动区，避免连带滚动页面和标题栏。
     const top = line.offsetTop - (container.clientHeight - line.offsetHeight) / 2
     container.scrollTo({ top, behavior: smooth && motion.value ? "smooth" : "instant" })
-}
-
-function settleLyricFocus(event: TransitionEvent) {
-    // 字号过渡结束后，用最终行高校正居中位置。
-    if (
-        event.propertyName === "font-size" &&
-        event.target instanceof HTMLElement &&
-        event.target.classList.contains("l--active")
-    ) {
-        autoScroll()
-    }
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -212,10 +202,10 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
                 v-else
                 ref="lyricsEl"
                 class="lyrics"
+                :class="{ 'lyrics--translated': hasTranslations }"
                 @wheel.passive="onScrollIntent"
                 @touchmove.passive="onScrollIntent"
                 @pointerdown.self="onScrollIntent"
-                @transitionend="settleLyricFocus"
                 @keydown="
                     ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(
                         $event.key,
@@ -233,7 +223,10 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
                     @focus="onScrollIntent"
                     @click="onClickLine(line.time)"
                 >
-                    {{ line.text }}
+                    <span class="line-text">{{ line.text }}</span>
+                    <span v-if="line.translation" class="line-translation">
+                        {{ line.translation }}
+                    </span>
                 </button>
                 <div class="spacer" />
             </div>
@@ -396,6 +389,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     grid-row: 1;
     grid-column: 1;
     min-width: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     justify-content: safe center;
 }
@@ -480,41 +474,82 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     height: 50%;
 }
 .line {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
     width: 100%;
-    padding: 12px 0;
+    min-height: 66px;
+    padding: 6px 0;
     color: color-mix(in srgb, var(--media-fg) 42%, transparent);
-    filter: blur(5px);
-    font-size: clamp(18px, 2.6vw, 26px);
-    line-height: 1.55;
     text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
+}
+.lyrics--translated .line {
+    min-height: 88px;
+}
+.line-text,
+.line-translation {
+    display: block;
     transition:
-        filter 0.5s ease,
-        color 0.3s ease,
-        font-size 0.3s ease;
+        filter 0.4s var(--ease-out),
+        opacity 0.4s var(--ease-out),
+        color 0.24s var(--ease-out),
+        font-size 0.36s var(--ease-out);
+}
+.line-text {
+    filter: blur(2px);
+    font-size: clamp(18px, 2.6vw, 26px);
+    font-weight: 600;
+    line-height: 1.4;
+}
+.line-translation {
+    max-width: 100%;
+    color: color-mix(in srgb, var(--media-fg) 54%, transparent);
+    filter: blur(1.5px);
+    font-size: clamp(12px, 1.35vw, 14px);
+    font-weight: 400;
+    line-height: 1.35;
+    opacity: 0.85;
 }
 .l--active {
-    padding: 16px 0;
     color: var(--media-fg);
-    filter: none;
+}
+.l--active .line-text {
+    filter: blur(0px);
     font-size: clamp(26px, 3.8vw, 38px);
     font-weight: 700;
 }
+.l--active .line-translation {
+    color: color-mix(in srgb, var(--media-fg) 72%, transparent);
+    filter: blur(0px);
+    font-size: clamp(13px, 1.5vw, 15px);
+}
 @media (hover: hover) {
-    .right:hover .line {
-        filter: none;
-    }
-    .line:not(.l--active):hover {
+    /* 悬停歌词区时整列平滑变清晰，保留“可读全列”的既有体验。 */
+    .right:hover .line:not(.l--active) {
         color: color-mix(in srgb, var(--media-fg) 70%, transparent);
+    }
+    .right:hover .line-text,
+    .right:hover .line-translation {
+        filter: blur(0px);
+    }
+    .right:hover .line-translation {
+        opacity: 1;
+    }
+    .right:hover .line:not(.l--active) .line-translation {
+        color: color-mix(in srgb, var(--media-fg) 68%, transparent);
     }
 }
 .line:focus-visible {
     color: var(--media-fg);
-    filter: none;
     outline-color: var(--media-fg);
     outline-offset: -2px;
+}
+.line:focus-visible .line-text,
+.line:focus-visible .line-translation {
+    filter: blur(0px);
 }
 .empty {
     display: grid;
@@ -535,10 +570,23 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         font-size: 13px;
     }
     .line {
-        padding: 8px 0;
+        min-height: 56px;
+        padding: 4px 0;
     }
-    .l--active {
-        padding: 10px 0;
+    .lyrics--translated .line {
+        min-height: 74px;
+    }
+    .line-text {
+        font-size: clamp(17px, 2.4vw, 23px);
+    }
+    .line-translation {
+        font-size: 12px;
+    }
+    .l--active .line-text {
+        font-size: clamp(24px, 3.4vw, 32px);
+    }
+    .l--active .line-translation {
+        font-size: 13px;
     }
 }
 

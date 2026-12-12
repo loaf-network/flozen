@@ -22,7 +22,7 @@ import licenseText from "../../../LICENSE?raw"
 
 const router = useRouter()
 const version = ref(pkg.version)
-const ncmApiVersion = ncmWorkerPkg.dependencies["@neteasecloudmusicapienhanced/api"]
+const ncmApiVersion = ncmWorkerPkg.dependencies["@mf-creations/neteasecloudmusicapi"]
 const loading = ref(true)
 const checking = ref(false)
 const latestVersion = ref("")

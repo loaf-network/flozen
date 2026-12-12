@@ -7,14 +7,7 @@ export default tseslint.config(
     ...tseslint.configs.recommended,
     prettier,
     {
-        ignores: [
-            "src-tauri/**",
-            "dist/**",
-            "node_modules/**",
-            ".agents/**",
-            "prompts/**",
-            ".ncm-api-build/**",
-        ],
+        ignores: ["src-tauri/**", "dist/**", "node_modules/**", ".agents/**", "prompts/**"],
     },
     // Node 脚本（.cjs）按 CommonJS/Node 环境检查，避免 require/process 等误报
     {

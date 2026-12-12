@@ -36,12 +36,9 @@ try {
     /* ignore */
 }
 
-// 公网 IP 获取源（依次尝试，均为 JSON 结构，避免文本解析歧义）
-const IP_SOURCES = [
-    "https://api.ipify.org?format=json",
-    "https://ipinfo.io/json",
-    "https://myip.ipip.net/json",
-]
+// 公网 IP 获取源（依次尝试，仅使用国内接口，且均为 JSON 结构）
+// 不优先使用国际接口，避免代理/VPN 的出口 IP 被误当作本机 realIP。
+const IP_SOURCES = ["https://myip.ipip.net/json", "https://uapis.cn/api/v1/network/myip"]
 
 let ipLoading: Promise<string> | null = null
 
@@ -65,7 +62,10 @@ export async function getRealIP(force = false): Promise<string> {
                 try {
                     const res = await fetch(src, { signal: AbortSignal.timeout(4000) })
                     const data = await res.json()
-                    const ip = typeof data === "string" ? data : data?.ip
+                    const ip =
+                        typeof data === "string"
+                            ? data
+                            : (data?.ip ?? data?.data?.ip ?? data?.result?.ip ?? "")
                     if (typeof ip === "string" && IP_RE.test(ip)) {
                         cachedIP = ip
                         try {
