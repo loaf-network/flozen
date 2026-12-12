@@ -44,11 +44,14 @@ check_worker() {
 # directory, using the Tauri-staged install layout on Windows.
 verify_payload() (
   local target=$1 profile=$2
-  local scratch arch app usr appimage
+  local scratch arch app usr appimage host
   case "$target" in
     x86_64-pc-windows-msvc)
-      # Use the Tauri-staged Windows layout without installing on the runner.
-      check_worker "$profile/ncm-node.exe" "$profile/plugin-host/plugin-host.cjs" x64
+      # Tauri stages bundle resources below release/ in older and newer
+      # layouts. Locate the actual payload instead of assuming one path.
+      host=$(find "$profile" -type f -name 'plugin-host.cjs' -print -quit)
+      [[ -n "$host" ]] || fail "Missing staged plugin-host payload under $profile"
+      check_worker "$profile/ncm-node.exe" "$host" x64
       ;;
     *-apple-darwin)
       arch=x64
