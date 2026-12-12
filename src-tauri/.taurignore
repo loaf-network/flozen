@@ -1,4 +1,4 @@
-# Prepared by beforeDevCommand; restart `tauri dev` after editing the worker.
+# Prepared by beforeDevCommand; restart `tauri dev` after editing the plugin host.
 /binaries/
-/ncm-worker-runtime/
-/ncm-worker/
+/plugin-host-runtime/
+/plugin-host/

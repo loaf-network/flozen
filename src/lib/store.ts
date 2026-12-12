@@ -95,6 +95,14 @@ async function readConfig(): Promise<Config> {
             credentials: { cookie: legacyCookie },
         })
     }
+    // 迁移后（或已有插件账号时）删除旧字段，避免插件宿主清理账号后旧凭证又被写回。
+    if (entries.has("ncmCookie") || entries.has("ncmProfile")) {
+        await s.delete("ncmCookie")
+        await s.delete("ncmProfile")
+        await s.save()
+        result.ncmCookie = DEFAULTS.ncmCookie
+        result.ncmProfile = DEFAULTS.ncmProfile
+    }
     return result
 }
 

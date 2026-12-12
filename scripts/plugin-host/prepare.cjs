@@ -39,8 +39,8 @@ const installedWindowsX64 = {
 }
 
 const tauriDir = path.resolve(__dirname, "../../src-tauri")
-const sourceDir = path.join(tauriDir, "ncm-worker")
-const runtimeDir = path.join(tauriDir, "ncm-worker-runtime")
+const sourceDir = path.join(tauriDir, "plugin-host")
+const runtimeDir = path.join(tauriDir, "plugin-host-runtime")
 const binariesDir = path.join(tauriDir, "binaries")
 const cacheDir = path.join(binariesDir, ".ncm-cache")
 
@@ -60,7 +60,7 @@ function targetTriple() {
     const host = result.stdout?.match(/^host: (\S+)/m)?.[1]
     if (!host || result.status !== 0) {
         throw new Error(
-            "Could not detect the Rust target. Install rustc or pass `npm run prepare:ncm-worker -- <target-triple>`.",
+            "Could not detect the Rust target. Install rustc or pass `npm run prepare:plugin-host -- <target-triple>`.",
             {
                 cause: result.error,
             },
@@ -116,7 +116,7 @@ async function prepareNode(target, release, temp) {
         (await matches(license, receipt.license))
     ) {
         if (!windows) fs.chmodSync(output, 0o755)
-        console.log(`[ncm-worker] Reusing Node v${nodeVersion} for ${target}`)
+        console.log(`[plugin-host] Reusing Node v${nodeVersion} for ${target}`)
         return license
     }
 
@@ -131,7 +131,7 @@ async function prepareNode(target, release, temp) {
         (await matches(process.execPath, installedWindowsX64.executable)) &&
         (await matches(localLicense, installedWindowsX64.license))
     ) {
-        console.log(`[ncm-worker] Using the verified local Node v${nodeVersion} Windows release`)
+        console.log(`[plugin-host] Using the verified local Node v${nodeVersion} Windows release`)
         stagedBinary = path.join(temp, "node.exe")
         stagedLicense = path.join(temp, "LICENSE")
         fs.copyFileSync(process.execPath, stagedBinary)
@@ -139,7 +139,7 @@ async function prepareNode(target, release, temp) {
     } else {
         const name = `node-v${nodeVersion}-${archiveSuffix}`
         const url = `https://nodejs.org/dist/v${nodeVersion}/${name}`
-        console.log(`[ncm-worker] Downloading ${url}`)
+        console.log(`[plugin-host] Downloading ${url}`)
         const archive = path.join(temp, name)
         const response = await globalThis.fetch(url, {
             signal: globalThis.AbortSignal.timeout(300_000),
@@ -221,14 +221,14 @@ async function main() {
     try {
         const license = await prepareNode(target, releases[target], temp)
         installWorker(files, license, temp)
-        console.log(`[ncm-worker] Runtime ready for ${target}`)
+        console.log(`[plugin-host] Runtime ready for ${target}`)
     } finally {
         fs.rmSync(temp, { recursive: true, force: true })
     }
 }
 
 main().catch((error) => {
-    console.error(`[ncm-worker] ${error.message}`)
+    console.error(`[plugin-host] ${error.message}`)
     if (error.cause) console.error(error.cause)
     process.exitCode = 1
 })

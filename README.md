@@ -48,7 +48,7 @@ npm run build
 npm run tauri build
 ```
 
-Tauri 的开发和构建命令会校验并准备固定版本的 Node.js。干净环境下首次准备需要联网；下载较慢或只运行 `cargo check` 时，可先在项目根目录运行 `npm run prepare:ncm-worker`。手动为另一平台准备时，使用 `npm run prepare:ncm-worker -- <Rust 目标三元组>`。生成的运行时和依赖不纳入 Git。
+Tauri 的开发和构建命令会校验并准备固定版本的 Node.js。干净环境下首次准备需要联网；生成的运行时和依赖不纳入 Git。
 
 代码检查：
 

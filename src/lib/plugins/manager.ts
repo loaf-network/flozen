@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core"
+import { loadPluginAccounts } from "./accounts"
 import type { PluginInfo, PluginIsolation, PluginListResult, PluginRuntime } from "./types"
 
 const RUNTIME_LABEL: Record<PluginRuntime, string> = {
@@ -32,7 +33,10 @@ export function isolationLabel(isolation: PluginIsolation): string {
 /** 列出全部插件；浏览器预览（非 Tauri）下返回空列表。 */
 export async function listPlugins(): Promise<PluginListResult> {
     if (!isTauri()) return emptyPluginList()
-    return invoke<PluginListResult>("plugin_list")
+    const result = await invoke<PluginListResult>("plugin_list")
+    // 宿主启动时可能清理旧预置插件及其账号；同步刷新前端缓存，避免弹窗继续显示旧账号。
+    await loadPluginAccounts(true).catch(() => {})
+    return result
 }
 
 /** 启用或禁用插件，返回最新的插件列表。 */

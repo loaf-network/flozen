@@ -132,6 +132,84 @@ function readManifest(dir) {
     }
 }
 
+function readJsonFile(file) {
+    try {
+        return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
+    } catch {
+        return undefined
+    }
+}
+
+/** 旧预置插件被移除后，同步清掉它遗留在插件账号文件里的网易云账号。 */
+function removeLegacyNeteaseAccount() {
+    if (!stateFile) return
+    const file = path.join(path.dirname(stateFile), "flozen-plugin-accounts.json")
+    const value = readJsonFile(file)
+    if (!value || typeof value !== "object" || Array.isArray(value)) return
+    const accounts = value.accounts
+    if (!accounts || typeof accounts !== "object" || Array.isArray(accounts)) return
+    if (!Object.prototype.hasOwnProperty.call(accounts, "netease")) return
+    delete accounts.netease
+    const content = JSON.stringify(value, null, 2)
+    const temporary = `${file}.tmp-${process.pid}-${Date.now()}`
+    try {
+        fs.writeFileSync(temporary, content)
+        fs.renameSync(temporary, file)
+        return
+    } catch {
+        try {
+            fs.rmSync(temporary, { force: true })
+        } catch {
+            // 临时文件清理失败不影响后续直接写入。
+        }
+    }
+    try {
+        fs.writeFileSync(file, content)
+    } catch {
+        // 账号文件不可写时保持原样，插件扫描仍应继续。
+    }
+}
+
+/**
+ * 一次性清理旧版本内置预置插件：.preset-seeded.json 记录了播种时的 id/version，
+ * 只有目录里的 plugin.json 与记录完全一致才删除；用户升级后的目录保留。
+ */
+function cleanupLegacyPresetPlugins() {
+    if (!userDir) return
+    const root = path.resolve(userDir)
+    const marker = path.join(root, ".preset-seeded.json")
+    const seeded = readJsonFile(marker)
+    if (!seeded || typeof seeded !== "object" || Array.isArray(seeded)) return
+    const removed = new Set()
+    for (const [id, version] of Object.entries(seeded)) {
+        if (typeof version !== "string" || !idPattern.test(id) || id.includes("..")) continue
+        const pluginDir = path.resolve(root, id)
+        if (path.dirname(pluginDir) !== root) continue
+        const manifest = readJsonFile(path.join(pluginDir, "plugin.json"))
+        if (
+            !manifest ||
+            typeof manifest !== "object" ||
+            Array.isArray(manifest) ||
+            manifest.id !== id ||
+            manifest.version !== version
+        ) {
+            continue
+        }
+        try {
+            fs.rmSync(pluginDir, { recursive: true, force: true })
+            removed.add(id)
+        } catch {
+            // 删除失败时保留目录，标记文件仍会清理，避免反复尝试。
+        }
+    }
+    try {
+        fs.rmSync(marker, { force: true })
+    } catch {
+        // 标记文件删除失败时下次启动再处理。
+    }
+    if (removed.has("netease")) removeLegacyNeteaseAccount()
+}
+
 function scanDirectories() {
     const found = []
     const seen = new Set()
@@ -722,6 +800,7 @@ async function dispatch(message) {
 
 async function run() {
     readState()
+    cleanupLegacyPresetPlugins()
     await refresh()
     const utf8 = new TextDecoder("utf-8", { fatal: true })
     let buffer = ""

@@ -111,12 +111,12 @@ impl PluginPaths {
         });
         let script = app
             .path()
-            .resolve("ncm-worker/plugin-host.cjs", BaseDirectory::Resource);
+            .resolve("plugin-host/plugin-host.cjs", BaseDirectory::Resource);
         #[cfg(dev)]
         let script = script.ok().filter(|path| path.is_file()).or_else(|| {
             Some(
                 PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("ncm-worker-runtime/plugin-host.cjs"),
+                    .join("plugin-host-runtime/plugin-host.cjs"),
             )
         });
         #[cfg(not(dev))]

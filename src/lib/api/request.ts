@@ -1,7 +1,9 @@
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import { loadConfig, saveConfig } from "../store"
 
-const REMOTE_BASE = (import.meta.env.VITE_API_NCM_BASE ?? "").replace(/\/+$/, "")
+const REMOTE_BASE = (
+    import.meta.env.VITE_API_NCM_BASE ?? "https://netease-music-ae.loaf.dpdns.org"
+).replace(/\/+$/, "")
 
 // 桌面端仅允许无凭据的公开读取切到远端。不重放写请求，也不切换扫码流程。
 const PUBLIC_READS = new Set([

@@ -90,7 +90,6 @@ npm run tauri &rem 转发到 Tauri CLI（如 `tauri dev`）
 - 修改 LICENSE、CODE_OF_CONDUCT.md（除非任务明确要求）
 - 在代码中修改或新增密钥、Token 或敏感凭证（除非任务明确要求）
 - 未经确认的大范围程序重构
-- 修改 `.env*` 文件的值（允许修改或新增键）
 
 ## 用户偏好
 

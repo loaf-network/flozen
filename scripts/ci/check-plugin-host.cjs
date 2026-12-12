@@ -11,7 +11,7 @@ const { createInterface } = require("node:readline")
 const test = require("node:test")
 
 const [nodePath, hostPath, arch] = process.argv.slice(2)
-assert.ok(nodePath && hostPath && arch, "Usage: check-ncm-worker.cjs NODE HOST EXPECTED_ARCH")
+assert.ok(nodePath && hostPath && arch, "Usage: check-plugin-host.cjs NODE HOST EXPECTED_ARCH")
 const executable = resolve(nodePath)
 const host = resolve(hostPath)
 

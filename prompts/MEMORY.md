@@ -69,15 +69,15 @@
 
 ### 2026-12-12 插件迁移与账号归属
 
-- **网易云插件迁出**：核心删除 `src-tauri/ncm-worker/plugins/netease` 及 worker 依赖，插件迁至 `F:\flozen-plugins\flozen-plugin-netease`（版本 1.2.0，worker 隔离，自带 `@mf-creations/neteasecloudmusicapi@4.42.1`，支持打包为 ZIP）。
+- **网易云插件迁出**：核心删除 `src-tauri/plugin-host/plugins/netease` 及 worker 依赖，插件迁至 `F:\flozen-plugins\flozen-plugin-netease`（版本 1.2.0，worker 隔离，自带 `@mf-creations/neteasecloudmusicapi@4.42.1`，支持打包为 ZIP）。
 - **在线安装**：`plugin-host.cjs` 新增 `install` 动作，从 HTTP/HTTPS ZIP URL 下载并解压到用户插件目录；限制 64MB 包、256MB 解压、10000 条目，按清单 id 备份替换。
 - **插件账号**：账号登录从 Flozen 设置页移除；插件通过 `account.ui` 提供 ES module 弹窗，宿主以 `saveAccount`/`clearAccount` 写入 `flozen-plugin-accounts.json`，账号数据不再归核心设置。
 - **Provider**：核心只从已启用的 Node 插件构造 `PluginProvider`，没有内置音源；搜索页仍保存 `defaultProviderId` 并在无音源时引导安装插件。
-- **校验**：`npm run lint`、`npm run build`、Windows `cargo check` 与 `check-ncm-worker.cjs` fixture 测试（1 pass / 0 fail）均通过；真实插件 ZIP 的安装与账号 UI 集成测试通过；外部插件仓库已提交 `13ae593`。README 已仅保留本体信息。
+- **校验**：`npm run lint`、`npm run build`、Windows `cargo check` 与 `check-plugin-host.cjs` fixture 测试（1 pass / 0 fail）均通过；真实插件 ZIP 的安装与账号 UI 集成测试通过；外部插件仓库已提交 `13ae593`。README 已仅保留本体信息。
 
 ### 2026-12-12 主分支整合与体验优化
 
-- **本地网易云（历史，已被插件迁移取代）**：当时 Node 24.19.0 / `@mf-creations/neteasecloudmusicapi` 4.42.1 通过单个 plugin-host 加载内置 `netease` 插件；现已迁出到 `F:\flozen-plugins`，核心不再打包该依赖，关于页已移除 NCM API 版本展示。单独 `cargo check` 前仍需 `npm run prepare:ncm-worker`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。
+- **本地网易云（历史，已被插件迁移取代）**：当时 Node 24.19.0 / `@mf-creations/neteasecloudmusicapi` 4.42.1 通过单个 plugin-host 加载内置 `netease` 插件；现已迁出到 `F:\flozen-plugins`，核心不再打包该依赖，关于页已移除 NCM API 版本展示。单独 `cargo check` 前仍需 `npm run prepare:plugin-host`。Windows 需 Node 两个 `--preserve-symlinks` 参数兼容 Tauri 长路径。
 - **插件隔离（历史）**：`netease` 插件当年由 `shared` 改为 `worker` 隔离；当前插件迁移后仍使用 worker 模式，但插件源和依赖都在外部仓库。
 - **账号和首页**：共享配置快照和可观察会话；扫码逐次轮询，账号切换后丢弃旧结果。已登录用 `/recommend/resource`，访客用 `/personalized`。首页保留封面 Banner、听歌历史与推荐；侧栏提示脱离裁切且支持键盘焦点。
 - **搜索**：四榜默认横向并列为一排，窄窗仅榜单区域横向滚动；空搜索时并行加载，各取前 15 项，公开预览缓存 10 分钟。歌曲榜保留封面和歌手，热搜不显示封面，前三名用金、银蓝、铜区分。
@@ -132,7 +132,7 @@ src/
 │   └── utils.ts
 src-tauri/
 ├── src/plugin_runtime.rs        # 单 plugin-host 监督器
-└── ncm-worker/                  # plugin-host.cjs + worker/process entry（不含业务插件源）
+└── plugin-host/                 # plugin-host.cjs + worker/process entry（不含业务插件源）
 ```
 
 ### 路由
@@ -199,7 +199,6 @@ src-tauri/
 - **死代码**：`ZenIsland.vue`(184行) 与 `LyricsPanel.vue`(93行) 全项目零引用（MEMORY 旧结构图仍写它们在用，已过时）；`src/config.ts`、Rust `greet` 命令、`ncmSongDetail`/`ncmToplist`/`addToQueue` 均未被调用。注意 `@tauri-apps/plugin-opener` 的 **npm 包**确实零 import，但**不可卸载**——外链依赖其 Rust 端注入的 JS（见「经验积累」相应条目）。
 - ~~外部链接未用 opener~~ **（此条已推翻，勿采信）**：曾判断 About/LNProfile 的 `<a target="_blank">` 无法唤起系统浏览器、需改 `openUrl()`。**实际能正常工作**：opener 插件默认注入 JS 拦截 `_blank` 点击并转交系统浏览器（源码已核实，Cargo.lock 锁定 2.5.4 已越过 2.5.1 的同源 bug）。当前写法无需改动；唯一已知限制是 macOS 上 `Cmd+点击` 因 metaKey 提前 return 而不走该逻辑。
 - `csp: null`（tauri.conf.json）完全关闭 CSP，而应用会载入任意 NCM CDN 图片/音频。
-- `.env` 仍被 git 跟踪（历史两次提交）。建议 `.env.example` + untrack。
 - 第三方出站请求与「零追踪」诉求存在张力：启动时通过国内接口探测公网 IP（myip.ipip.net / uapis.cn）、AppHeader 每次挂载请求 hitokoto.cn。前者是 NCM API 功能所需，后者纯装饰，可考虑本地化或做开关。
 - `loadConfig()` 每次调用都对 6 个 key 逐个 `await s.get()`（约 6 次 IPC），却在每次切歌/打卡/查会员/查喜欢时被调用。建议加内存缓存 + 失效通知。
 
@@ -229,6 +228,6 @@ src-tauri/
 **本轮未做（需用户决策，勿擅自开工）**：
 - **PR 期 CI**：AGENTS.md 禁止改 `.github/workflows/`（除非任务明确要求），已向用户确认中。
 - **在线更新（tauri-plugin-updater）**：属功能级决策，等用户定方向。
-- `csp: null`、`.env` 仍被 git 跟踪、hitokoto 出站请求 —— 均未处理。
+- `csp: null`、hitokoto 出站请求 —— 均未处理。
 
 **重要教训**：审计文档里的「外链需改 `openUrl`」一条**是错的**，MEMORY.md 第 183 行早已用源码级核实推翻它（opener 插件默认注入 JS 拦截 `_blank`，现状可用）。本轮曾据此误改 About/LNProfile，发现后已完整还原。**动手前务必先查 MEMORY.md 是否已有推翻结论**。

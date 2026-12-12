@@ -51,12 +51,18 @@ function cleanup() {
 async function mount() {
     cleanup()
     const plugin = props.plugin
-    if (!plugin?.account || !container.value) return
+    if (!plugin?.account) {
+        loading.value = false
+        error.value = ""
+        return
+    }
     const current = ++generation
     loading.value = true
     error.value = ""
     try {
+        // AppSheet 用 v-if 渲染面板：打开瞬间容器还没挂载，必须先等 DOM 更新再取 ref。
         await nextTick()
+        if (current !== generation || !container.value) return
         const source = await readPluginAccountUi(plugin.id)
         if (!source.trim()) throw new Error("插件账号界面为空")
         if (current !== generation || !container.value) return
@@ -112,6 +118,7 @@ watch(
         if (visible) void mount()
         else cleanup()
     },
+    { flush: "post" },
 )
 </script>
 

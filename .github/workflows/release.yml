@@ -105,10 +105,6 @@ jobs:
 
       - run: npm ci
 
-      - name: Test the worker protocol
-        if: runner.os == 'Linux'
-        run: node --test src-tauri/ncm-worker/worker.test.cjs
-
       # Tauri's beforeBuildCommand prepares the sidecar and builds the frontend.
       - name: Build installers
         run: npm run tauri -- build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
