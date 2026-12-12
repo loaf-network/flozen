@@ -59,7 +59,7 @@ npm run lint:check
 
 ## 跨平台构建与发布
 
-[GitHub Actions](.github/workflows/release.yml) 只在新版本标签推送到 GitHub 时打包，普通分支推送和 PR 不触发。`npm run release` 只在本地更新版本和变更日志、创建提交与 `v<版本号>` 标签。
+[GitHub Actions](.github/workflows/release.yml) 只在新版本标签推送到 GitHub 时打包，普通分支推送和 PR 不触发。`npm run release` 会更新版本和变更日志、创建提交与 `v<版本号>` 标签，并自动推送提交和标签；标签推送会触发发布工作流。需要在同一标签上重试时，可在 Actions 中手动运行 `Desktop build and release` 并填写标签名。
 
 确认标签与项目版本一致且有对应变更日志后，流程先创建预发行，再构建并校验六份安装包：Windows x64 的 MSI 和 NSIS、macOS Intel 和 Apple 芯片的两份 DMG、Linux x64 的 DEB 和 AppImage。六份安装包全部上传，且文件名、大小与 SHA-256 校验一致后，正式版本才会移除预发行标记；`-beta` 等版本仍标为预发行。构建、校验或上传失败时，保留预发行标记，并在变更日志前添加警告和 Actions 记录链接。
 

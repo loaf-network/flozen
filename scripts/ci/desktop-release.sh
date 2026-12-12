@@ -6,10 +6,10 @@ fail() {
   exit 1
 }
 
-tag=${GITHUB_REF_NAME:?}
+tag=${RELEASE_TAG:-${GITHUB_REF_NAME:?}}
 releases="repos/${GH_REPO:?}/releases"
 run_url="${GITHUB_SERVER_URL:?}/$GH_REPO/actions/runs/${GITHUB_RUN_ID:?}"
-marker="<!-- flozen:desktop-release:${GITHUB_SHA:?} -->"
+marker="<!-- flozen:desktop-release:$(git rev-parse HEAD) -->"
 version=$(node -p "require('./package.json').version")
 [[ "$tag" == "v$version" ]] || fail "Tag $tag does not match package version $version"
 

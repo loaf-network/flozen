@@ -2,7 +2,7 @@
     "git": {
         "commitMessage": "release: v${version}",
         "tagName": "v${version}",
-        "push": false
+        "push": true
     },
     "npm": {
         "publish": false
