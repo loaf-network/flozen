@@ -95,7 +95,7 @@ jobs:
             exit 1
           fi
 
-      # Cache downloads only; installers must be generated in this run.
+      # Cache dependency downloads and per-target Rust release artifacts.
       - uses: actions/cache@v5
         with:
           path: |
@@ -103,6 +103,19 @@ jobs:
             ~/.cargo/registry
           key: cargo-downloads-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: cargo-downloads-${{ matrix.target }}-
+
+      # Reuse compiled Rust dependencies between tag builds. Keep packaging
+      # output (bundle/, plugin-host/, wix/, nsis/) out of the cache.
+      - name: Cache Rust release build
+        uses: actions/cache@v5
+        with:
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/deps
+            src-tauri/target/${{ matrix.target }}/release/build
+            src-tauri/target/${{ matrix.target }}/release/.fingerprint
+          key: cargo-target-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml', 'src-tauri/tauri.conf.json') }}
+          restore-keys: |
+            cargo-target-${{ matrix.target }}-
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
