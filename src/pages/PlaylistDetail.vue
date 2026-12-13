@@ -99,6 +99,13 @@ function formatTotalDuration(ms: number) {
     return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`
 }
 
+function formatPlayCount(count: number) {
+    if (!Number.isFinite(count) || count <= 0) return "0"
+    if (count >= 100_000_000) return `${(count / 100_000_000).toFixed(1).replace(/\.0$/, "")} 亿`
+    if (count >= 10_000) return `${(count / 10_000).toFixed(1).replace(/\.0$/, "")} 万`
+    return count.toLocaleString("zh-CN")
+}
+
 // 详情页曲目很长，切回列表时把外层滚动容器复位，避免停在空白处
 function scrollToTop() {
     document.querySelector<HTMLElement>(".app-main")?.scrollTo({ top: 0 })
@@ -521,76 +528,95 @@ onBeforeUnmount(() => {
             </AppEmpty>
 
             <template v-else>
-                <div class="relative mt-2">
-                    <div
-                        class="hero-glow"
-                        :style="{
-                            backgroundImage: glowUrl ? `url('${glowUrl}')` : 'none',
-                        }"
-                        aria-hidden="true"
-                    />
-                    <section
-                        data-section="playlist-hero"
-                        class="relative z-10 flex flex-wrap items-end gap-6"
-                    >
-                        <div class="hero-cover rounded-xl">
-                            <AppCover
-                                :src="coverUrl"
-                                rounded="xl"
-                                :icon-size="36"
-                                class="h-full w-full"
-                            />
-                        </div>
-                        <div class="min-w-0 flex-1 pb-1">
-                            <p class="t-subhead uppercase tracking-[0.08em] text-primary">歌单</p>
-                            <h1 class="t-display mt-2 line-clamp-2 break-words text-foreground">
-                                {{ playlist.name }}
-                            </h1>
-                            <p
-                                class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground"
-                            >
-                                <span class="truncate">{{ creatorName }}</span>
-                                <span class="text-subtle" aria-hidden="true">·</span>
-                                <span class="tabular-nums">{{ trackCount }} 首歌</span>
-                                <span class="text-subtle" aria-hidden="true">·</span>
-                                <span class="tabular-nums">{{ totalDuration }}</span>
-                            </p>
-                            <div class="mt-4 flex flex-wrap items-center gap-2">
-                                <AppButton
-                                    variant="primary"
-                                    :disabled="!songs.length"
-                                    @click="playAll"
-                                >
-                                    <template #icon>
-                                        <Play :size="14" fill="currentColor" />
-                                    </template>
-                                    播放全部
-                                </AppButton>
-                                <AppButton
-                                    variant="secondary"
-                                    :disabled="!songs.length"
-                                    @click="shuffleAll"
-                                >
-                                    <template #icon>
-                                        <Shuffle :size="14" />
-                                    </template>
-                                    随机播放
-                                </AppButton>
-                                <AppMenu
-                                    :items="playlistMenuItems"
-                                    align="left"
-                                    :width="176"
-                                    @select="onPlaylistMenu"
-                                >
-                                    <template #trigger>
-                                        <AppTooltip content="更多操作" side="bottom">
-                                            <AppIconButton label="更多歌单操作" size="lg">
-                                                <MoreHorizontal :size="16" />
-                                            </AppIconButton>
-                                        </AppTooltip>
-                                    </template>
-                                </AppMenu>
+                <div class="playlist-hero-shell relative mt-2">
+                    <section data-section="playlist-hero" class="playlist-hero">
+                        <div
+                            class="playlist-hero__wash"
+                            :style="{
+                                backgroundImage: glowUrl ? `url('${glowUrl}')` : 'none',
+                            }"
+                            aria-hidden="true"
+                        />
+                        <div class="playlist-hero__disc" aria-hidden="true" />
+
+                        <div class="playlist-hero__content">
+                            <div class="playlist-hero__cover-wrap">
+                                <AppCover
+                                    :src="coverUrl"
+                                    :alt="playlist.name"
+                                    rounded="lg"
+                                    :icon-size="36"
+                                    class="playlist-hero__cover"
+                                />
                             </div>
+
+                            <div class="playlist-hero__info">
+                                <p class="playlist-hero__kicker">
+                                    <span class="text-subtle">歌单</span>
+                                    <span class="playlist-hero__kicker-line" aria-hidden="true" />
+                                </p>
+                                <h1 class="playlist-hero__title t-display">
+                                    {{ playlist.name }}
+                                </h1>
+                                <p class="playlist-hero__meta">
+                                    <span class="truncate">{{ creatorName }}</span>
+                                    <span class="playlist-hero__dot" aria-hidden="true">·</span>
+                                    <span class="tabular-nums">
+                                        {{ formatPlayCount(playlist.playCount) }} 次播放
+                                    </span>
+                                </p>
+                                <div class="playlist-hero__actions">
+                                    <AppButton
+                                        variant="primary"
+                                        :disabled="!songs.length"
+                                        @click="playAll"
+                                    >
+                                        <template #icon>
+                                            <Play :size="14" fill="currentColor" />
+                                        </template>
+                                        播放全部
+                                    </AppButton>
+                                    <AppButton
+                                        variant="secondary"
+                                        :disabled="!songs.length"
+                                        @click="shuffleAll"
+                                    >
+                                        <template #icon>
+                                            <Shuffle :size="14" />
+                                        </template>
+                                        随机播放
+                                    </AppButton>
+                                    <AppMenu
+                                        :items="playlistMenuItems"
+                                        align="left"
+                                        :width="176"
+                                        @select="onPlaylistMenu"
+                                    >
+                                        <template #trigger>
+                                            <AppTooltip content="更多操作" side="bottom">
+                                                <AppIconButton label="更多歌单操作" size="lg">
+                                                    <MoreHorizontal :size="16" />
+                                                </AppIconButton>
+                                            </AppTooltip>
+                                        </template>
+                                    </AppMenu>
+                                </div>
+                            </div>
+
+                            <dl class="playlist-hero__stats">
+                                <div class="playlist-hero__stat">
+                                    <dt>曲目</dt>
+                                    <dd class="tabular-nums">
+                                        {{ trackCount }}<span class="playlist-hero__unit">首</span>
+                                    </dd>
+                                </div>
+                                <div class="playlist-hero__stat">
+                                    <dt>总时长</dt>
+                                    <dd class="playlist-hero__stat-text tabular-nums">
+                                        {{ totalDuration }}
+                                    </dd>
+                                </div>
+                            </dl>
                         </div>
                     </section>
                 </div>
@@ -638,32 +664,218 @@ onBeforeUnmount(() => {
     box-shadow: var(--shadow-1);
 }
 
-.hero-cover {
-    width: 160px;
-    height: 160px;
-    flex-shrink: 0;
+.playlist-hero-shell {
+    container: playlist-hero / inline-size;
+}
+
+.playlist-hero {
+    position: relative;
+    overflow: hidden;
+    padding: 24px;
+    border: 1px solid var(--sep);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
+}
+
+.playlist-hero__wash {
+    position: absolute;
+    inset: -15%;
+    background-position: center;
+    background-size: cover;
+    filter: blur(56px) saturate(1.25);
+    opacity: 0.16;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(to right, transparent 4%, black 58%, transparent 96%);
+    mask-image: linear-gradient(to right, transparent 4%, black 58%, transparent 96%);
+}
+
+.playlist-hero__disc {
+    position: absolute;
+    top: 20px;
+    left: 136px;
+    width: 208px;
+    height: 208px;
+    border: 1px solid var(--sep-strong);
+    border-radius: 50%;
+    background: var(--surface-2);
+    opacity: 0.62;
+}
+
+.playlist-hero__content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    gap: 24px;
+}
+
+.playlist-hero__cover-wrap {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 168px;
+    padding: 6px;
+    border: 1px solid var(--sep);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
     box-shadow: var(--shadow-2);
 }
 
-/* 用封面做极淡的色晕：只作氛围，不承载信息 */
-.hero-glow {
-    position: absolute;
-    top: -8px;
-    right: -8px;
-    left: -8px;
-    height: 232px;
-    border-radius: 24px;
-    background-position: center;
-    background-size: cover;
-    filter: blur(56px) saturate(1.2);
-    opacity: 0.2;
-    pointer-events: none;
-    -webkit-mask-image: linear-gradient(to bottom, currentColor 0%, transparent 84%);
-    mask-image: linear-gradient(to bottom, currentColor 0%, transparent 84%);
+.playlist-hero__cover {
+    width: 100%;
+    aspect-ratio: 1;
+}
+
+.playlist-hero__info {
+    min-width: 0;
+    flex: 1;
+    padding-bottom: 2px;
+}
+
+.playlist-hero__kicker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    line-height: 13px;
+    text-transform: uppercase;
+}
+
+.playlist-hero__kicker-line {
+    width: 20px;
+    height: 1px;
+    background: var(--sep-strong);
+}
+
+.playlist-hero__title {
+    display: -webkit-box;
+    margin-top: 8px;
+    max-width: 38rem;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: var(--fg);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.playlist-hero__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 6px;
+    color: var(--fg-2);
+    font-size: 12px;
+    line-height: 17px;
+}
+
+.playlist-hero__dot {
+    color: var(--fg-3);
+}
+
+.playlist-hero__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.playlist-hero__stats {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 12px;
+    width: 120px;
+    align-self: stretch;
+    margin: 0 0 2px;
+    padding-left: 20px;
+    border-left: 1px solid var(--sep);
+}
+
+.playlist-hero__stat dt {
+    color: var(--fg-3);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    line-height: 13px;
+}
+
+.playlist-hero__stat dd {
+    margin: 3px 0 0;
+    color: var(--fg);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 24px;
+}
+
+.playlist-hero__unit {
+    margin-left: 2px;
+    color: var(--fg-3);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+.playlist-hero__stat .playlist-hero__stat-text {
+    max-width: 120px;
+    color: var(--fg-2);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 17px;
+}
+
+@container playlist-hero (max-width: 560px) {
+    .playlist-hero {
+        padding: 18px;
+    }
+
+    .playlist-hero__content {
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 18px;
+    }
+
+    .playlist-hero__cover-wrap {
+        width: 148px;
+    }
+
+    .playlist-hero__info {
+        flex: 1 1 220px;
+    }
+
+    .playlist-hero__stats {
+        width: 100%;
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: 28px;
+        align-self: auto;
+        margin: 0;
+        padding: 14px 0 0;
+        border-top: 1px solid var(--sep);
+        border-left: 0;
+    }
+}
+
+@container playlist-hero (max-width: 400px) {
+    .playlist-hero__cover-wrap {
+        width: 124px;
+    }
+
+    .playlist-hero__info {
+        flex-basis: 100%;
+        margin-top: -2px;
+    }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-    .hero-glow {
+    .playlist-hero__wash {
         display: none;
     }
 }
