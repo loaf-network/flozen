@@ -304,7 +304,7 @@ function onVolumeWheel(e: WheelEvent) {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: 4px;
     height: 36px;
 }
 
@@ -395,7 +395,7 @@ function onVolumeWheel(e: WheelEvent) {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 2px;
+    gap: 4px;
     min-width: 0;
 }
 
