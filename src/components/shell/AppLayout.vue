@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useMediaQuery } from "@vueuse/core"
 import { useRoute } from "vue-router"
 import AppSidebar from "@/components/shell/AppSidebar.vue"
+import NowPlayingBar from "@/components/shell/NowPlayingBar.vue"
 import { loadConfig, saveConfig } from "@/lib/store"
 
 const route = useRoute()
@@ -55,9 +56,12 @@ function toggle() {
     <div class="app-layout">
         <AppSidebar :collapsed="collapsed" @toggle="toggle" />
 
-        <main ref="mainEl" class="app-main scroll-area">
-            <RouterView :key="route.path" />
-        </main>
+        <div class="app-main-shell">
+            <main ref="mainEl" class="app-main scroll-area">
+                <RouterView :key="route.path" />
+            </main>
+            <NowPlayingBar />
+        </div>
     </div>
 </template>
 
@@ -69,6 +73,17 @@ function toggle() {
     min-height: 0;
     overflow: hidden;
     background: var(--bg);
+}
+
+.app-main-shell {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    container-name: player-bar;
+    container-type: inline-size;
 }
 
 .app-main {

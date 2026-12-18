@@ -67,9 +67,9 @@
 
 ## 工作总结
 
-### 2026-12-18 底部浮动播放胶囊
+### 2026-12-19 底部播放坞（参考 MyGo Music / SPlayer）
 
-- **播放条重做**：移除标题栏播放胶囊，新增 `src/components/shell/NowPlayingBar.vue`，非播放页底部居中显示 Liquid Glass 胶囊（封面/曲名、随机、上一首、播放/暂停、下一首、循环、进度与完整播放页入口）；主滚动区底部预留 96px；`npm run lint:check`、`npm run build` 通过。
+- **播放条重做**：顶部胶囊/整窗浮条/底部大控制台均被用户否决后，`NowPlayingBar.vue` 改为 `AppLayout.vue` 主内容列内嵌的 72px 底部播放坞：放在 `<main>` 之后、不绝对定位，`app-main-shell` 提供 `container-name: player-bar` 响应式容器；1px 顶边线、无卡片/阴影；左 44px 封面 + 13px accent 歌名 + 11px 歌手，中 随机/上一首/36px accent 圆形主播放/下一首/循环 + 4px 进度条与时间，右 音量（hover 弹出滑杆）/播放队列（PlayQueuePanel）/打开完整播放页。`App.vue` 去掉 NowPlayingBar 挂载与 `padding-bottom: 96px`；`npm run lint`、`npm run build` 通过。
 
 ### 2026-12-13 插件宿主、账号与界面修复
 
@@ -169,7 +169,7 @@ src-tauri/
 - 以 `prompts/UI-STANDARD.md` 为准：44px 紧凑标题栏；240px 侧栏（<820px 收为 64px）；页面 padding 20/24；`.t-display 28/34` 至 `.t-caption 10/13` 字阶。
 - 功能层少量液态玻璃：`backdrop-filter: blur(24px) saturate(1.4)`；内容层禁用；`prefers-reduced-transparency` 回退不透明。
 - 强调色 5 套（flozen/blue/violet/green/graphite），`src/lib/store.ts` 的 `ACCENTS` 提供亮/暗两套值。
-- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧搜索（⌘K）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页显示居中的浮动液态玻璃播放胶囊（`NowPlayingBar.vue`，封面/曲名、随机、上一首、播放/暂停、下一首、循环、进度与完整播放页入口）。
+- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧搜索（⌘K）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页在主内容列内嵌 72px 高 `NowPlayingBar.vue` 底部播放坞（1px 顶边线，无卡片无阴影；左 44px 封面/歌名/歌手，中 随机-上一首-36px 主播放-下一首-循环 + 进度，右 音量 hover 弹出/播放队列/完整播放页）。
 - 动效仅 transform/opacity，时长 90/160/240/360ms；`data-motion="off"` 时全部瞬时。
 
 ### Store 字段
