@@ -67,6 +67,10 @@
 
 ## 工作总结
 
+### 2026-12-18 底部浮动播放胶囊
+
+- **播放条重做**：移除标题栏播放胶囊，新增 `src/components/shell/NowPlayingBar.vue`，非播放页底部居中显示 Liquid Glass 胶囊（封面/曲名、随机、上一首、播放/暂停、下一首、循环、进度与完整播放页入口）；主滚动区底部预留 96px；`npm run lint:check`、`npm run build` 通过。
+
 ### 2026-12-13 插件宿主、账号与界面修复
 
 - **插件宿主**：`ncm-worker` / `ncm-worker-runtime` 统一更名为 `plugin-host` / `plugin-host-runtime`；脚本与 CI 路径同步，宿主启动时清理旧预置插件和遗留 `netease` 账号。
@@ -165,7 +169,7 @@ src-tauri/
 - 以 `prompts/UI-STANDARD.md` 为准：44px 紧凑标题栏；240px 侧栏（<820px 收为 64px）；页面 padding 20/24；`.t-display 28/34` 至 `.t-caption 10/13` 字阶。
 - 功能层少量液态玻璃：`backdrop-filter: blur(24px) saturate(1.4)`；内容层禁用；`prefers-reduced-transparency` 回退不透明。
 - 强调色 5 套（flozen/blue/violet/green/graphite），`src/lib/store.ts` 的 `ACCENTS` 提供亮/暗两套值。
-- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧播放胶囊 + 搜索（⌘K）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。
+- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧搜索（⌘K）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页显示居中的浮动液态玻璃播放胶囊（`NowPlayingBar.vue`，封面/曲名、随机、上一首、播放/暂停、下一首、循环、进度与完整播放页入口）。
 - 动效仅 transform/opacity，时长 90/160/240/360ms；`data-motion="off"` 时全部瞬时。
 
 ### Store 字段

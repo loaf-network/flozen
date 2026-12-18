@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute } from "vue-router"
 import { Toaster } from "vue-sonner"
 import TitleBar from "@/components/shell/TitleBar.vue"
+import NowPlayingBar from "@/components/shell/NowPlayingBar.vue"
 import CommandPalette from "@/components/shell/CommandPalette.vue"
 import { applyTheme, getThemeSync, loadAppearance, loadTheme, watchSystemTheme } from "@/lib/store"
 import { applyCustomization, installCustomizeApi } from "@/lib/customize"
@@ -86,6 +87,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
                 </Transition>
             </RouterView>
         </div>
+        <NowPlayingBar v-if="!onSplash && !onPlayer" />
     </div>
 
     <CommandPalette v-if="!onSplash" v-model="palette" :return-focus="paletteTrigger" />
@@ -115,6 +117,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
     display: flex;
     flex: 1;
     min-height: 0;
+}
+
+/* 底部浮层播放条不占布局高度，给可滚动内容留出同样的底部空隙。 */
+.app-root:has(.now-playing) .app-main {
+    padding-bottom: 96px;
+    scroll-padding-bottom: 96px;
 }
 
 /* vue-sonner 使用语义 token，跟随主题 */

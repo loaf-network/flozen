@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
-import { useMediaQuery } from "@vueuse/core"
 import { useRoute, useRouter } from "vue-router"
 import { ChevronLeft, ChevronRight, Minus, Search, Settings, Square, X } from "@lucide/vue"
-import { player } from "@/lib/player"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
-import AppCover from "@/components/kit/AppCover.vue"
-import AppEqualizer from "@/components/kit/AppEqualizer.vue"
 
 const props = withDefaults(
     defineProps<{
@@ -48,12 +44,7 @@ function syncHistoryState() {
 
 watch(() => route.fullPath, syncHistoryState, { immediate: true })
 
-const compact = useMediaQuery("(max-width: 760px)")
 const title = computed(() => TITLES[String(route.name)] ?? "Flozen")
-const song = computed(() => player.currentSong)
-const cover = computed(() => (song.value ? `${song.value.al.picUrl}?param=80y80` : ""))
-const artists = computed(() => song.value?.ar.map((a) => a.name).join(" / ") ?? "")
-const showChip = computed(() => Boolean(song.value) && route.name !== "player")
 
 async function minimize() {
     const { getCurrentWindow } = await import("@tauri-apps/api/window")
@@ -72,10 +63,6 @@ function onTitlebarDblClick(event: MouseEvent) {
     const target = event.target as HTMLElement | null
     if (target?.closest("button, a, input")) return
     void toggleMaximize()
-}
-
-function openPlayer() {
-    if (route.name !== "player") router.push("/player")
 }
 </script>
 
@@ -130,24 +117,6 @@ function openPlayer() {
         <div class="drag-fill" data-tauri-drag-region />
 
         <div class="zone zone--right" data-tauri-drag-region>
-            <button
-                v-if="showChip"
-                type="button"
-                class="now-chip"
-                :aria-label="`正在播放 ${song?.name}，打开播放页`"
-                @click="openPlayer"
-            >
-                <AppCover :src="cover" alt="" rounded="xs" class="h-[18px] w-[18px] shrink-0" />
-                <span class="now-chip-title">{{ song?.name }}</span>
-                <span class="now-chip-artist">{{ artists }}</span>
-                <AppEqualizer
-                    v-if="!compact"
-                    :playing="player.playing"
-                    :bars="3"
-                    class="now-chip-eq shrink-0"
-                />
-            </button>
-
             <AppIconButton
                 label="全局搜索"
                 aria-keyshortcuts="Control+K Meta+K"
@@ -359,52 +328,6 @@ function openPlayer() {
     color: rgb(255 255 255 / 0.92);
 }
 
-.now-chip {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 260px;
-    height: 26px;
-    margin-right: 4px;
-    padding: 0 8px 0 4px;
-    border: 1px solid var(--sep);
-    border-radius: 999px;
-    background: var(--surface-2);
-    color: var(--fg);
-    transition:
-        background-color var(--dur-2) var(--ease-out),
-        border-color var(--dur-2) var(--ease-out);
-}
-
-.now-chip:hover {
-    background: var(--surface-hover);
-    border-color: var(--sep-strong);
-}
-
-.now-chip-title {
-    min-width: 0;
-    overflow: hidden;
-    font-size: 12px;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.now-chip-artist {
-    min-width: 0;
-    max-width: 96px;
-    overflow: hidden;
-    font-size: 12px;
-    color: var(--fg-2);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.now-chip-eq {
-    margin-left: 1px;
-    color: var(--accent);
-}
-
 .tb-icon {
     color: var(--fg-2);
 }
@@ -460,24 +383,7 @@ function openPlayer() {
     color: var(--media-fg);
 }
 
-@media (max-width: 880px) {
-    .now-chip {
-        max-width: 166px;
-    }
-    .now-chip-artist {
-        display: none;
-    }
-}
-
 @media (max-width: 760px) {
-    .now-chip {
-        min-width: 28px;
-        justify-content: center;
-        padding: 0 4px;
-    }
-    .now-chip-title {
-        display: none;
-    }
     .crumb-title {
         max-width: 120px;
     }
@@ -493,8 +399,7 @@ function openPlayer() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .brand-mark,
-    .now-chip {
+    .brand-mark {
         transition: none;
     }
 }
