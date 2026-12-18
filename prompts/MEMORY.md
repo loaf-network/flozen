@@ -69,7 +69,7 @@
 
 ### 2026-12-19 底部播放坞（参考 MyGo Music / SPlayer）
 
-- **播放条重做**：顶部胶囊/整窗浮条/底部大控制台均被用户否决后，`NowPlayingBar.vue` 改为 `AppLayout.vue` 主内容列内嵌的 72px 底部播放坞：放在 `<main>` 之后、不绝对定位，`app-main-shell` 提供 `container-name: player-bar` 响应式容器；1px 顶边线、无卡片/阴影；左 44px 封面 + 13px accent 歌名 + 11px 歌手，中 随机/上一首/36px accent 圆形主播放/下一首/循环 + 4px 进度条与时间，右 音量（hover 弹出滑杆）/播放队列（PlayQueuePanel）/打开完整播放页。`App.vue` 去掉 NowPlayingBar 挂载与 `padding-bottom: 96px`；`npm run lint`、`npm run build` 通过。
+- **播放条重做**：顶部胶囊/整窗浮条/底部大控制台均被用户否决后，`NowPlayingBar.vue` 改为 `AppLayout.vue` 主内容列内嵌的 72px 底部播放坞：放在 `<main>` 之后、不绝对定位，`app-main-shell` 提供 `container-name: player-bar` 响应式容器；1px 顶边线、无卡片/阴影；左 44px 封面 + 15px accent 歌名 + 13px 歌手（时间 12px），中 随机/上一首/36px accent 圆形主播放/下一首/循环 + 4px 进度条与时间，右 音量（hover 弹出滑杆）/播放队列（PlayQueuePanel）/打开完整播放页。`App.vue` 去掉 NowPlayingBar 挂载与 `padding-bottom: 96px`；`npm run lint`、`npm run build` 通过。
 
 ### 2026-12-13 插件宿主、账号与界面修复
 

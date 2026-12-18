@@ -280,7 +280,7 @@ function onVolumeWheel(e: WheelEvent) {
 
 .now-title {
     color: var(--accent);
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 600;
     line-height: 1.25;
     letter-spacing: -0.01em;
@@ -288,7 +288,7 @@ function onVolumeWheel(e: WheelEvent) {
 
 .now-artist {
     color: var(--fg-2);
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.3;
 }
 
@@ -360,7 +360,7 @@ function onVolumeWheel(e: WheelEvent) {
     flex-shrink: 0;
     min-width: 2.4ch;
     color: var(--fg-2);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1;
     font-variant-numeric: tabular-nums;
 }
