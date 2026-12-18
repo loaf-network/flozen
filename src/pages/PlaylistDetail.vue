@@ -531,30 +531,22 @@ onBeforeUnmount(() => {
                 <div class="playlist-hero-shell relative mt-2">
                     <section data-section="playlist-hero" class="playlist-hero">
                         <div
-                            class="playlist-hero__wash"
+                            class="playlist-hero__backdrop"
                             :style="{
                                 backgroundImage: glowUrl ? `url('${glowUrl}')` : 'none',
                             }"
                             aria-hidden="true"
                         />
-                        <div class="playlist-hero__disc" aria-hidden="true" />
-
-                        <div class="playlist-hero__content">
-                            <div class="playlist-hero__cover-wrap">
-                                <AppCover
-                                    :src="coverUrl"
-                                    :alt="playlist.name"
-                                    rounded="lg"
-                                    :icon-size="36"
-                                    class="playlist-hero__cover"
-                                />
-                            </div>
+                        <div class="playlist-hero__glass glass">
+                            <AppCover
+                                :src="coverUrl"
+                                :alt="playlist.name"
+                                rounded="xl"
+                                :icon-size="36"
+                                class="playlist-hero__cover"
+                            />
 
                             <div class="playlist-hero__info">
-                                <p class="playlist-hero__kicker">
-                                    <span class="text-subtle">歌单</span>
-                                    <span class="playlist-hero__kicker-line" aria-hidden="true" />
-                                </p>
                                 <h1 class="playlist-hero__title t-display">
                                     {{ playlist.name }}
                                 </h1>
@@ -564,6 +556,10 @@ onBeforeUnmount(() => {
                                     <span class="tabular-nums">
                                         {{ formatPlayCount(playlist.playCount) }} 次播放
                                     </span>
+                                    <span class="playlist-hero__dot" aria-hidden="true">·</span>
+                                    <span class="tabular-nums">{{ trackCount }} 首</span>
+                                    <span class="playlist-hero__dot" aria-hidden="true">·</span>
+                                    <span class="tabular-nums">{{ totalDuration }}</span>
                                 </p>
                                 <div class="playlist-hero__actions">
                                     <AppButton
@@ -602,21 +598,6 @@ onBeforeUnmount(() => {
                                     </AppMenu>
                                 </div>
                             </div>
-
-                            <dl class="playlist-hero__stats">
-                                <div class="playlist-hero__stat">
-                                    <dt>曲目</dt>
-                                    <dd class="tabular-nums">
-                                        {{ trackCount }}<span class="playlist-hero__unit">首</span>
-                                    </dd>
-                                </div>
-                                <div class="playlist-hero__stat">
-                                    <dt>总时长</dt>
-                                    <dd class="playlist-hero__stat-text tabular-nums">
-                                        {{ totalDuration }}
-                                    </dd>
-                                </div>
-                            </dl>
                         </div>
                     </section>
                 </div>
@@ -671,88 +652,50 @@ onBeforeUnmount(() => {
 .playlist-hero {
     position: relative;
     overflow: hidden;
+    border-radius: var(--radius-xl);
+    background: var(--surface-2);
+    isolation: isolate;
+}
+
+.playlist-hero__backdrop {
+    position: absolute;
+    inset: -35%;
+    background-position: center;
+    background-size: cover;
+    filter: blur(64px) saturate(1.4);
+    opacity: 0.55;
+    pointer-events: none;
+    transform: translateZ(0);
+}
+
+.playlist-hero__glass {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 24px;
     padding: 24px;
     border: 1px solid var(--sep);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
+    border-radius: inherit;
     box-shadow: var(--shadow-1);
 }
 
-.playlist-hero__wash {
-    position: absolute;
-    inset: -15%;
-    background-position: center;
-    background-size: cover;
-    filter: blur(56px) saturate(1.25);
-    opacity: 0.16;
-    pointer-events: none;
-    -webkit-mask-image: linear-gradient(to right, transparent 4%, black 58%, transparent 96%);
-    mask-image: linear-gradient(to right, transparent 4%, black 58%, transparent 96%);
-}
-
-.playlist-hero__disc {
-    position: absolute;
-    top: 20px;
-    left: 136px;
-    width: 208px;
-    height: 208px;
-    border: 1px solid var(--sep-strong);
-    border-radius: 50%;
-    background: var(--surface-2);
-    opacity: 0.62;
-}
-
-.playlist-hero__content {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: flex-end;
-    gap: 24px;
-}
-
-.playlist-hero__cover-wrap {
-    position: relative;
-    z-index: 1;
+.playlist-hero__cover {
     flex: none;
-    width: 168px;
-    padding: 6px;
-    border: 1px solid var(--sep);
-    border-radius: var(--radius-xl);
-    background: var(--surface);
+    width: 160px;
+    aspect-ratio: 1;
     box-shadow: var(--shadow-2);
 }
 
-.playlist-hero__cover {
-    width: 100%;
-    aspect-ratio: 1;
-}
-
 .playlist-hero__info {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
     min-width: 0;
     flex: 1;
-    padding-bottom: 2px;
-}
-
-.playlist-hero__kicker {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    line-height: 13px;
-    text-transform: uppercase;
-}
-
-.playlist-hero__kicker-line {
-    width: 20px;
-    height: 1px;
-    background: var(--sep-strong);
 }
 
 .playlist-hero__title {
     display: -webkit-box;
-    margin-top: 8px;
     max-width: 38rem;
     overflow: hidden;
     overflow-wrap: anywhere;
@@ -766,7 +709,8 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
-    margin-top: 6px;
+    margin-top: 8px;
+    margin-bottom: auto;
     color: var(--fg-2);
     font-size: 12px;
     line-height: 17px;
@@ -784,98 +728,35 @@ onBeforeUnmount(() => {
     margin-top: 16px;
 }
 
-.playlist-hero__stats {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: 12px;
-    width: 120px;
-    align-self: stretch;
-    margin: 0 0 2px;
-    padding-left: 20px;
-    border-left: 1px solid var(--sep);
-}
-
-.playlist-hero__stat dt {
-    color: var(--fg-3);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    line-height: 13px;
-}
-
-.playlist-hero__stat dd {
-    margin: 3px 0 0;
-    color: var(--fg);
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 24px;
-}
-
-.playlist-hero__unit {
-    margin-left: 2px;
-    color: var(--fg-3);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0;
-}
-
-.playlist-hero__stat .playlist-hero__stat-text {
-    max-width: 120px;
-    color: var(--fg-2);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0;
-    line-height: 17px;
-}
-
 @container playlist-hero (max-width: 560px) {
-    .playlist-hero {
+    .playlist-hero__glass {
         padding: 18px;
-    }
-
-    .playlist-hero__content {
         flex-wrap: wrap;
         align-items: flex-start;
         gap: 18px;
     }
 
-    .playlist-hero__cover-wrap {
-        width: 148px;
+    .playlist-hero__cover {
+        width: 128px;
     }
 
     .playlist-hero__info {
         flex: 1 1 220px;
     }
-
-    .playlist-hero__stats {
-        width: 100%;
-        flex-direction: row;
-        justify-content: flex-start;
-        gap: 28px;
-        align-self: auto;
-        margin: 0;
-        padding: 14px 0 0;
-        border-top: 1px solid var(--sep);
-        border-left: 0;
-    }
 }
 
 @container playlist-hero (max-width: 400px) {
-    .playlist-hero__cover-wrap {
-        width: 124px;
+    .playlist-hero__cover {
+        width: 104px;
     }
 
     .playlist-hero__info {
         flex-basis: 100%;
-        margin-top: -2px;
     }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-    .playlist-hero__wash {
+    .playlist-hero__backdrop {
         display: none;
     }
 }

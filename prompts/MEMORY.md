@@ -71,6 +71,10 @@
 
 - **播放条重做**：顶部胶囊/整窗浮条/底部大控制台均被用户否决后，`NowPlayingBar.vue` 改为 `AppLayout.vue` 主内容列内嵌的 72px 底部播放坞：放在 `<main>` 之后、不绝对定位，`app-main-shell` 提供 `container-name: player-bar` 响应式容器；1px 顶边线、无卡片/阴影；左 44px 封面 + 15px accent 歌名 + 13px 歌手（时间 12px），中 随机/上一首/36px accent 圆形主播放/下一首/循环（按钮间距 4px）+ 4px 进度条与时间，右 音量（hover 弹出滑杆）/播放队列（PlayQueuePanel）/打开完整播放页。`App.vue` 去掉 NowPlayingBar 挂载与 `padding-bottom: 96px`；`npm run lint`、`npm run build` 通过。
 
+### 2026-12-19 歌单详情横幅精简
+
+- **歌单详情横幅**：删掉旧版大圆盘、相框、kicker、右侧统计栏，改为 `.playlist-hero__glass glass` 单层玻璃卡（160px 封面 + 标题/单行元数据/操作）；底层 `.playlist-hero__backdrop` 用封面模糊（blur 64px saturate 1.4 opacity .55）。元数据合并为 创建者 · 播放量 · 曲目数 · 总时长；≤560px 换行（封面 128px、padding 18px），≤400px 封面 104px。`.playlist-hero__info` flex 列 + `align-self: stretch`，`.playlist-hero__meta` `margin-bottom: auto`：标题顶边与操作按钮底边分别与 160px 封面上下边对齐。`npm run lint`、`npm run build` 通过。
+
 ### 2026-12-13 插件宿主、账号与界面修复
 
 - **插件宿主**：`ncm-worker` / `ncm-worker-runtime` 统一更名为 `plugin-host` / `plugin-host-runtime`；脚本与 CI 路径同步，宿主启动时清理旧预置插件和遗留 `netease` 账号。
