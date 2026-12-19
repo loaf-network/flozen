@@ -16,6 +16,7 @@ import {
     VolumeX,
 } from "@lucide/vue"
 import AppCover from "@/components/kit/AppCover.vue"
+import AppEqualizer from "@/components/kit/AppEqualizer.vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import PlayQueuePanel from "@/components/player/PlayQueuePanel.vue"
 import PlayerSlider from "@/components/player/PlayerSlider.vue"
@@ -100,7 +101,10 @@ function onVolumeWheel(e: WheelEvent) {
             >
                 <AppCover :src="cover" alt="" rounded="md" class="now-cover" />
                 <span class="now-meta">
-                    <span class="now-title">{{ song.name }}</span>
+                    <span class="now-title-row">
+                        <AppEqualizer :playing="player.playing" :bars="3" class="now-eq" />
+                        <span class="now-title">{{ song.name }}</span>
+                    </span>
                     <span class="now-artist">{{ artists }}</span>
                 </span>
             </button>
@@ -194,7 +198,12 @@ function onVolumeWheel(e: WheelEvent) {
                 >
                     <ListMusic :size="16" />
                 </AppIconButton>
-                <AppIconButton label="打开完整播放页" size="sm" class="now-ctl" @click="openPlayer">
+                <AppIconButton
+                    label="打开完整播放页"
+                    size="sm"
+                    class="now-ctl now-expand"
+                    @click="openPlayer"
+                >
                     <Maximize2 :size="15" />
                 </AppIconButton>
             </div>
@@ -205,36 +214,81 @@ function onVolumeWheel(e: WheelEvent) {
 
 <style scoped>
 .now-playing {
+    --dock-bg: oklch(0.985 0.002 60 / 0.5);
+    --dock-edge: oklch(0.2 0.01 60 / 0.12);
+    --dock-highlight: oklch(1 0 0 / 0.9);
+    --dock-hover: color-mix(in oklab, var(--fg) 9%, transparent);
+    --dock-shadow:
+        0 24px 48px -20px oklch(0.2 0.02 60 / 0.4), 0 8px 18px -8px oklch(0.2 0.02 60 / 0.2),
+        0 1px 2px oklch(0.2 0.02 60 / 0.08);
     --media-fg: var(--fg);
     --media-fg-2: var(--fg-2);
-    --media-rail: color-mix(in oklab, var(--fg) 14%, transparent);
-    position: relative;
+    --media-rail: color-mix(in oklab, var(--fg) 15%, transparent);
+    position: absolute;
+    right: 0;
+    bottom: 14px;
+    left: 0;
     z-index: 20;
-    flex: 0 0 auto;
+    width: min(calc(100% - 32px), 720px);
+    height: 72px;
+    margin-inline: auto;
+    border-radius: 20px;
+    background: var(--dock-bg);
+    -webkit-backdrop-filter: blur(28px) saturate(2);
+    backdrop-filter: blur(28px) saturate(2);
+    box-shadow: var(--dock-shadow);
     color: var(--fg);
-    background: var(--bg);
-    border-top: 1px solid var(--sep);
-    animation: now-playing-in var(--dur-3) var(--ease-out) both;
+    animation: now-playing-in var(--dur-4) var(--ease-spring) both;
+}
+
+.dark .now-playing {
+    --dock-bg: oklch(0.21 0.006 60 / 0.44);
+    --dock-edge: oklch(1 0 0 / 0.16);
+    --dock-highlight: oklch(1 0 0 / 0.26);
+    --dock-hover: color-mix(in oklab, var(--fg) 11%, transparent);
+    --dock-shadow:
+        0 28px 56px -20px oklch(0 0 0 / 0.72), 0 10px 22px -10px oklch(0 0 0 / 0.5),
+        0 1px 2px oklch(0 0 0 / 0.4);
+}
+
+/* 内高光 + 1px 描边 + 强调色微光，让玻璃有质感 */
+.now-playing::before {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    background:
+        linear-gradient(180deg, oklch(1 0 0 / 0.16) 0%, transparent 44%),
+        radial-gradient(
+            88% 150% at 8% 0%,
+            color-mix(in oklab, var(--accent) 14%, transparent),
+            transparent 62%
+        );
+    box-shadow:
+        inset 0 1px 0 var(--dock-highlight),
+        inset 0 0 0 1px var(--dock-edge);
+    content: "";
+    pointer-events: none;
 }
 
 @keyframes now-playing-in {
     from {
-        opacity: 0;
-        transform: translateY(4px);
+        transform: translateY(18px);
     }
     to {
-        opacity: 1;
         transform: translateY(0);
     }
 }
 
 .now-playing-inner {
+    position: relative;
+    z-index: 1;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 420px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px) minmax(0, 1fr);
     align-items: center;
-    column-gap: 20px;
-    min-height: 72px;
-    padding: 6px 20px 6px 16px;
+    column-gap: 16px;
+    height: 100%;
+    padding: 6px 14px 6px 10px;
 }
 
 .now-track {
@@ -244,22 +298,22 @@ function onVolumeWheel(e: WheelEvent) {
     min-width: 0;
     max-width: 100%;
     justify-self: start;
-    margin-left: -4px;
-    padding: 4px 8px 4px 4px;
-    border-radius: var(--radius-md);
+    padding: 4px 10px 4px 4px;
+    border-radius: 12px;
     color: var(--fg);
     text-align: left;
     transition: background-color var(--dur-1) var(--ease-out);
 }
 
 .now-track:hover {
-    background: var(--surface-hover);
+    background: var(--dock-hover);
 }
 
 .now-cover {
     width: 44px;
     height: 44px;
     flex-shrink: 0;
+    box-shadow: 0 2px 8px -2px oklch(0 0 0 / 0.35);
 }
 
 .now-meta {
@@ -267,8 +321,32 @@ function onVolumeWheel(e: WheelEvent) {
     flex: 1;
     flex-direction: column;
     justify-content: center;
-    gap: 2px;
+    gap: 1px;
     min-width: 0;
+}
+
+.now-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.now-eq {
+    flex-shrink: 0;
+    height: 12px;
+    color: var(--accent);
+}
+
+/* 无音频电平时也保持像「均衡器」而不是三个点 */
+.now-eq :deep(.eq-bar) {
+    transform: scaleY(0.5);
+}
+.now-eq :deep(.eq-bar:nth-child(2)) {
+    transform: scaleY(0.85);
+}
+.now-eq :deep(.eq-bar:nth-child(3)) {
+    transform: scaleY(0.65);
 }
 
 .now-title,
@@ -279,17 +357,17 @@ function onVolumeWheel(e: WheelEvent) {
 }
 
 .now-title {
-    color: var(--accent);
-    font-size: 15px;
+    color: var(--fg);
+    font-size: 14px;
     font-weight: 600;
-    line-height: 1.25;
+    line-height: 1.3;
     letter-spacing: -0.01em;
 }
 
 .now-artist {
     color: var(--fg-2);
-    font-size: 13px;
-    line-height: 1.3;
+    font-size: 12px;
+    line-height: 1.35;
 }
 
 .now-center {
@@ -316,7 +394,7 @@ function onVolumeWheel(e: WheelEvent) {
 }
 
 .now-ctl:hover:not(:disabled) {
-    background: var(--surface-hover);
+    background: var(--dock-hover);
     color: var(--fg);
 }
 
@@ -328,6 +406,7 @@ function onVolumeWheel(e: WheelEvent) {
 .now-skip {
     width: 28px;
     height: 28px;
+    color: var(--fg);
 }
 
 .now-play {
@@ -337,12 +416,20 @@ function onVolumeWheel(e: WheelEvent) {
     border-radius: 50%;
     background: var(--accent);
     color: var(--accent-fg);
+    box-shadow: 0 4px 12px -4px color-mix(in oklab, var(--accent) 65%, transparent);
+    transition:
+        transform var(--dur-1) var(--ease-out),
+        opacity var(--dur-1) var(--ease-out);
 }
 
 .now-play:hover:not(:disabled) {
     background: var(--accent);
     color: var(--accent-fg);
-    opacity: 0.82;
+    opacity: 0.88;
+}
+
+.now-play:active:not(:disabled) {
+    transform: scale(0.94);
 }
 
 .now-play-glyph {
@@ -371,7 +458,7 @@ function onVolumeWheel(e: WheelEvent) {
 
 .now-slider {
     --media-fg: var(--accent);
-    --media-rail: color-mix(in oklab, var(--fg) 14%, transparent);
+    --media-rail: color-mix(in oklab, var(--fg) 15%, transparent);
     flex: 1;
     min-width: 0;
 }
@@ -395,7 +482,7 @@ function onVolumeWheel(e: WheelEvent) {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
 }
 
@@ -409,10 +496,10 @@ function onVolumeWheel(e: WheelEvent) {
     position: absolute;
     right: -4px;
     bottom: calc(100% + 12px);
-    width: 120px;
-    padding: 6px 10px;
-    border: 1px solid var(--sep);
-    border-radius: var(--radius-md);
+    width: 128px;
+    padding: 8px 12px;
+    border: 1px solid var(--sep-strong);
+    border-radius: 12px;
     background: var(--surface);
     box-shadow: var(--shadow-2);
     opacity: 0;
@@ -430,11 +517,20 @@ function onVolumeWheel(e: WheelEvent) {
     transform: translateY(0);
 }
 
-@container player-bar (max-width: 760px) {
+/* 容器查询以 .app-main-shell 宽度为准；播放坞宽 = min(100% - 32px, 720px) */
+@container player-bar (max-width: 780px) {
     .now-playing-inner {
-        grid-template-columns: minmax(0, 1fr) minmax(260px, 340px) minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 300px) minmax(0, 1fr);
         column-gap: 12px;
-        padding: 6px 16px 6px 12px;
+        padding: 6px 12px 6px 10px;
+    }
+}
+
+@container player-bar (max-width: 700px) {
+    .now-playing-inner {
+        grid-template-columns: minmax(0, 1fr) minmax(200px, 280px) minmax(0, 1fr);
+        column-gap: 10px;
+        padding: 6px 10px 6px 8px;
     }
 
     .now-artist {
@@ -442,21 +538,50 @@ function onVolumeWheel(e: WheelEvent) {
     }
 }
 
-@container player-bar (max-width: 560px) {
+@container player-bar (max-width: 600px) {
+    .now-playing-inner {
+        grid-template-columns: minmax(0, 1fr) minmax(200px, 260px) auto;
+    }
+
     .now-volume,
-    .now-queue {
+    .now-time {
+        display: none;
+    }
+}
+
+@container player-bar (max-width: 460px) {
+    .now-track,
+    .now-queue,
+    .now-expand {
         display: none;
     }
 
     .now-playing-inner {
-        grid-template-columns: minmax(0, 1fr) minmax(220px, 300px) auto;
+        grid-template-columns: minmax(0, 1fr) minmax(180px, 240px) auto;
     }
 }
 
-@container player-bar (max-width: 480px) {
-    .now-time {
+/* 无透明/关闭玻璃时回退为实色浮层 */
+@media (prefers-reduced-transparency: reduce) {
+    .now-playing {
+        background: var(--surface);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .now-playing::before {
         display: none;
     }
+}
+
+html[data-glass="off"] .now-playing {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+html[data-glass="off"] .now-playing::before {
+    display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

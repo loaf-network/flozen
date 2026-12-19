@@ -35,7 +35,8 @@ export default defineConfig(async () => ({
             : undefined,
         watch: {
             // 3. tell Vite to ignore watching `src-tauri`
-            ignored: ["**/src-tauri/**"],
+            // 以及编辑器的临时文件（Windows 上写入瞬间会 EBUSY 导致 watcher 崩溃）
+            ignored: ["**/src-tauri/**", "**/.*.tmpdir/**", "**/.*.tmp"],
         },
     },
 }))

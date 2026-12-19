@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useMediaQuery } from "@vueuse/core"
 import { useRoute } from "vue-router"
 import AppSidebar from "@/components/shell/AppSidebar.vue"
 import NowPlayingBar from "@/components/shell/NowPlayingBar.vue"
+import { player } from "@/lib/player"
 import { loadConfig, saveConfig } from "@/lib/store"
 
 const route = useRoute()
 const narrow = useMediaQuery("(max-width: 819px)")
 const collapsed = ref(narrow.value)
 const mainEl = ref<HTMLElement>()
+const hasPlayer = computed(() => Boolean(player.currentSong))
 let changedByUser = false
 
 watch(narrow, (matches) => {
@@ -57,7 +59,11 @@ function toggle() {
         <AppSidebar :collapsed="collapsed" @toggle="toggle" />
 
         <div class="app-main-shell">
-            <main ref="mainEl" class="app-main scroll-area">
+            <main
+                ref="mainEl"
+                class="app-main scroll-area"
+                :class="hasPlayer && 'app-main--with-player'"
+            >
                 <RouterView :key="route.path" />
             </main>
             <NowPlayingBar />
@@ -93,5 +99,10 @@ function toggle() {
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
+}
+
+/* 悬浮播放坞浮在内容之上：滚到底部时给内容留出避让空间（页面自带 40px 底边距） */
+.app-main--with-player {
+    padding-bottom: 64px;
 }
 </style>

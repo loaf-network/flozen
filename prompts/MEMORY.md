@@ -67,9 +67,12 @@
 
 ## 工作总结
 
-### 2026-12-19 底部播放坞（参考 MyGo Music / SPlayer）
+### 2026-12-19 悬浮玻璃播放坞
 
-- **播放条重做**：顶部胶囊/整窗浮条/底部大控制台均被用户否决后，`NowPlayingBar.vue` 改为 `AppLayout.vue` 主内容列内嵌的 72px 底部播放坞：放在 `<main>` 之后、不绝对定位，`app-main-shell` 提供 `container-name: player-bar` 响应式容器；1px 顶边线、无卡片/阴影；左 44px 封面 + 15px accent 歌名 + 13px 歌手（时间 12px），中 随机/上一首/36px accent 圆形主播放/下一首/循环（按钮间距 4px）+ 4px 进度条与时间，右 音量（hover 弹出滑杆）/播放队列（PlayQueuePanel）/打开完整播放页。`App.vue` 去掉 NowPlayingBar 挂载与 `padding-bottom: 96px`；`npm run lint`、`npm run build` 通过。
+- **样式基线**：用户否决了「静台 Quiet Stage」重设计，代码已 `git reset --hard eeff6ab`；该实现保留在分支 `backup/quiet-stage-2026-12-19` 与 stash `quiet-stage-impl-2026-12-19`，未经要求不要恢复。
+- **悬浮播放坞**（`NowPlayingBar.vue`）：用户否决了贴底满宽条后改为悬浮胶囊：绝对定位在 `.app-main-shell` 底部居中，`width: min(calc(100% - 32px), 720px)`、高 72px、圆角 20px、`bottom: 14px`、`z-index: 20`；深色 `oklch(0.2 0.005 60 / .56)`、浅色 `oklch(0.985 0.002 60 / .58)`，`backdrop-filter: blur(26px) saturate(1.9)`，`::before` 内高光 + 1px 描边 + 强调色微光，双层投影；标题前加 3 条 `AppEqualizer` 迷你电平；保留原控制/进度/音量/队列/展开与全部 aria。容器查询断点 780/700/600/460。`AppLayout.vue` 给 `<main>` 在有歌时加 `.app-main--with-player`（`padding-bottom: 64px`）避让悬浮坞。
+- **Vite watcher 修复**：`vite.config.ts` 的 `server.watch.ignored` 增加 `**/.*.tmpdir/**` 与 `**/.*.tmp`，修复 Windows 上编辑器临时文件写入瞬间 `EBUSY` 令 watcher 崩溃、`tauri dev` 随之退出的问题。
+- **历史**：顶部胶囊/整窗浮条/底部大控制台/贴底 72px 无阴影播放坞均已被用户否决或替换；`App.vue` 已无 NowPlayingBar 挂载与 `padding-bottom: 96px`。`npm run lint`、`npm run build` 通过。
 
 ### 2026-12-19 歌单详情横幅精简
 
@@ -173,7 +176,7 @@ src-tauri/
 - 以 `prompts/UI-STANDARD.md` 为准：44px 紧凑标题栏；240px 侧栏（<820px 收为 64px）；页面 padding 20/24；`.t-display 28/34` 至 `.t-caption 10/13` 字阶。
 - 功能层少量液态玻璃：`backdrop-filter: blur(24px) saturate(1.4)`；内容层禁用；`prefers-reduced-transparency` 回退不透明。
 - 强调色 5 套（flozen/blue/violet/green/graphite），`src/lib/store.ts` 的 `ACCENTS` 提供亮/暗两套值。
-- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧搜索（⌘K）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页在主内容列内嵌 72px 高 `NowPlayingBar.vue` 底部播放坞（1px 顶边线，无卡片无阴影；左 44px 封面/歌名/歌手，中 随机-上一首-36px 主播放-下一首-循环 + 进度，右 音量 hover 弹出/播放队列/完整播放页）。
+- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧搜索（⌘K）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页在主内容列内**悬浮** 72px 玻璃播放坞（居中 `min(100% - 32px, 720px)`、圆角 20、`bottom: 14px`、blur 26px saturate 1.9；左 44px 封面/电平/歌名/歌手，中 随机-上一首-36px 主播放-下一首-循环 + 进度，右 音量 hover 弹出/播放队列/完整播放页）。
 - 动效仅 transform/opacity，时长 90/160/240/360ms；`data-motion="off"` 时全部瞬时。
 
 ### Store 字段
