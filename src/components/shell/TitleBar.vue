@@ -18,6 +18,10 @@ const emit = defineEmits<{
 const route = useRoute()
 const router = useRouter()
 
+const isMac =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? "")
+const shortcutLabel = isMac ? "⌘K" : "Ctrl K"
+
 const TITLES: Record<string, string> = {
     home: "首页",
     search: "搜索",
@@ -117,15 +121,23 @@ function onTitlebarDblClick(event: MouseEvent) {
         <div class="drag-fill" data-tauri-drag-region />
 
         <div class="zone zone--right" data-tauri-drag-region>
-            <AppIconButton
-                label="全局搜索"
+            <button
+                type="button"
+                class="search-pill"
+                aria-label="全局搜索"
                 aria-keyshortcuts="Control+K Meta+K"
-                size="sm"
-                class="tb-icon"
+                :title="`全局搜索（${shortcutLabel}）`"
                 @click="emit('search')"
             >
-                <Search :size="15" />
-            </AppIconButton>
+                <Search
+                    :size="14"
+                    :stroke-width="1.8"
+                    class="search-pill-icon"
+                    aria-hidden="true"
+                />
+                <span class="search-pill-label">搜索歌曲或命令</span>
+                <kbd class="search-pill-kbd" aria-hidden="true">{{ shortcutLabel }}</kbd>
+            </button>
             <AppIconButton
                 label="设置"
                 size="sm"
@@ -332,8 +344,107 @@ function onTitlebarDblClick(event: MouseEvent) {
     color: var(--fg-2);
 }
 
+.search-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: 216px;
+    height: 30px;
+    flex-shrink: 0;
+    margin-right: 4px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--sep);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--fg-3);
+    font-size: 12px;
+    line-height: 1;
+    text-align: left;
+    transition:
+        background-color var(--dur-1) var(--ease-out),
+        border-color var(--dur-1) var(--ease-out),
+        color var(--dur-1) var(--ease-out);
+}
+
+.search-pill:hover {
+    background: var(--surface-hover);
+    border-color: var(--sep-strong);
+    color: var(--fg-2);
+}
+
+.search-pill:active {
+    transform: scale(0.99);
+}
+
+.search-pill:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent);
+    outline-offset: 1px;
+}
+
+.search-pill-icon {
+    flex-shrink: 0;
+    color: var(--fg-3);
+    transition: color var(--dur-1) var(--ease-out);
+}
+
+.search-pill:hover .search-pill-icon {
+    color: var(--fg-2);
+}
+
+.search-pill-label {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-pill-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    flex-shrink: 0;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--sep);
+    color: var(--fg-3);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+}
+
 .titlebar--overlay .tb-icon {
     color: rgb(255 255 255 / 0.74);
+}
+
+.titlebar--overlay .search-pill {
+    border-color: rgb(255 255 255 / 0.2);
+    background: rgb(255 255 255 / 0.12);
+    color: rgb(255 255 255 / 0.82);
+    backdrop-filter: blur(12px) saturate(1.4);
+}
+
+.titlebar--overlay .search-pill:hover {
+    border-color: rgb(255 255 255 / 0.32);
+    background: rgb(255 255 255 / 0.2);
+    color: #fff;
+}
+
+.titlebar--overlay .search-pill-icon {
+    color: rgb(255 255 255 / 0.82);
+}
+
+.titlebar--overlay .search-pill:hover .search-pill-icon {
+    color: #fff;
+}
+
+.titlebar--overlay .search-pill-kbd {
+    background: rgb(255 255 255 / 0.14);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+    color: rgb(255 255 255 / 0.86);
 }
 
 .titlebar--overlay :deep(.tb-icon:hover) {
@@ -386,6 +497,18 @@ function onTitlebarDblClick(event: MouseEvent) {
 @media (max-width: 760px) {
     .crumb-title {
         max-width: 120px;
+    }
+}
+
+@media (max-width: 640px) {
+    .search-pill {
+        justify-content: center;
+        width: 30px;
+        padding: 0;
+    }
+    .search-pill-label,
+    .search-pill-kbd {
+        display: none;
     }
 }
 

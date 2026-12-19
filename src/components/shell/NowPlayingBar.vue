@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import {
     ListMusic,
@@ -36,6 +36,13 @@ const router = useRouter()
 
 const queueOpen = ref(false)
 const preview = ref<number | null>(null)
+
+/** 命令面板的「打开播放队列」通过全局事件唤出队列面板 */
+function onOpenQueue() {
+    queueOpen.value = true
+}
+onMounted(() => window.addEventListener("flozen:open-queue", onOpenQueue))
+onBeforeUnmount(() => window.removeEventListener("flozen:open-queue", onOpenQueue))
 
 const song = computed(() => player.currentSong)
 const cover = computed(() => (song.value ? `${song.value.al.picUrl}?param=120y120` : ""))

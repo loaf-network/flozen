@@ -247,7 +247,27 @@ async function load() {
 
 let themeObserver: MutationObserver | undefined
 
+/** 命令面板修改外观设置后同步本页本地面板状态 */
+function onAppearanceSync(event: Event) {
+    const detail = (event as CustomEvent).detail as
+        | {
+              theme?: ThemeMode
+              accent?: AccentId
+              glass?: boolean
+              motion?: boolean
+              density?: Density
+          }
+        | undefined
+    if (!detail) return
+    if (detail.theme) themeMode.value = detail.theme
+    if (detail.accent) accent.value = detail.accent
+    if (typeof detail.glass === "boolean") glass.value = detail.glass
+    if (typeof detail.motion === "boolean") motion.value = detail.motion
+    if (detail.density) density.value = detail.density
+}
+
 onMounted(() => {
+    window.addEventListener("flozen:appearance-sync", onAppearanceSync)
     themeObserver = new MutationObserver(() => {
         isDark.value = document.documentElement.classList.contains("dark")
     })
@@ -259,6 +279,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+    window.removeEventListener("flozen:appearance-sync", onAppearanceSync)
     themeObserver?.disconnect()
 })
 </script>

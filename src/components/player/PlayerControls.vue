@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { toast } from "vue-sonner"
 import {
     Play,
@@ -42,6 +42,14 @@ import {
 import { getVipLevel, isSongLiked, toggleLike, type VipLevel } from "@/lib/ncmActions"
 
 const queueOpen = ref(false)
+
+/** 命令面板的「打开播放队列」通过全局事件唤出队列面板 */
+function onOpenQueue() {
+    queueOpen.value = true
+}
+onMounted(() => window.addEventListener("flozen:open-queue", onOpenQueue))
+onBeforeUnmount(() => window.removeEventListener("flozen:open-queue", onOpenQueue))
+
 const qualityOpen = ref(false)
 const playlistOpen = ref(false)
 const vipLevel = ref<VipLevel>("none")
