@@ -73,6 +73,7 @@
 - **折叠侧栏窄化**：用户嫌原 64px 收起态太宽，`--sidebar-w-collapsed` 改为 48px；收起态 `.nav` 左右内边距 8px、`.foot` 左右 8px，其余图标/头像/按钮已居中。`prompts/UI-STANDARD.md` 同步更新。
 - **悬浮播放坞**（`NowPlayingBar.vue`）：用户否决了贴底满宽条后改为悬浮胶囊：绝对定位在 `.app-main-shell` 底部居中，`width: min(calc(100% - 32px), 720px)`、高 72px、圆角 20px、`bottom: 14px`、`z-index: 20`；深色 `oklch(0.21 0.006 60 / .44)`、浅色 `oklch(0.985 0.002 60 / .5)`，`backdrop-filter: blur(28px) saturate(2)`，`::before` 内高光 + 1px 描边 + 强调色微光，双层投影；标题前加 3 条 `AppEqualizer` 迷你电平（空闲静态条高 .5/.85/.65）；保留原控制/进度/音量/队列/展开与全部 aria。容器查询断点 780/700/600/460。`AppLayout.vue` 给 `<main>` 在有歌时加 `.app-main--with-player`（`padding-bottom: 64px`）避让悬浮坞。
 - **Vite watcher 修复**：`vite.config.ts` 的 `server.watch.ignored` 增加 `**/.*.tmpdir/**` 与 `**/.*.tmp`，修复 Windows 上编辑器临时文件写入瞬间 `EBUSY` 令 watcher 崩溃、`tauri dev` 随之退出的问题。
+- **封面环境底色**：播放坞最底层加 `.now-ambient`（`<img>` 取当前歌曲封面 `?param=400y400`，`filter: blur(22px) saturate(1.35)`、`opacity: .26`、深色 `.34`、`scale(1.2)` 防模糊露边），上叠 `.now-ambient::after` 右侧 `--surface` 渐变保证文字可读；`.now-playing::before` 提到 z-index 1、`.now-playing-inner` 提到 2；`prefers-reduced-transparency` 与 `html[data-glass=off]` 下隐藏。
 - **历史**：顶部胶囊/整窗浮条/底部大控制台/贴底 72px 无阴影播放坞均已被用户否决或替换；`App.vue` 已无 NowPlayingBar 挂载与 `padding-bottom: 96px`。`npm run lint`、`npm run build` 通过。
 
 ### 2026-12-19 歌单详情横幅精简

@@ -46,6 +46,7 @@ onBeforeUnmount(() => window.removeEventListener("flozen:open-queue", onOpenQueu
 
 const song = computed(() => player.currentSong)
 const cover = computed(() => (song.value ? `${song.value.al.picUrl}?param=120y120` : ""))
+const ambientCover = computed(() => (song.value ? `${song.value.al.picUrl}?param=400y400` : ""))
 const artists = computed(() => song.value?.ar.map((a) => a.name).join(" / ") ?? "")
 const duration = computed(() => player.duration)
 const displayTime = computed(() =>
@@ -99,6 +100,9 @@ function onVolumeWheel(e: WheelEvent) {
 
 <template>
     <footer v-if="song" class="now-playing" aria-label="正在播放">
+        <div v-if="ambientCover" class="now-ambient" aria-hidden="true">
+            <img class="now-ambient-img" :src="ambientCover" alt="" draggable="false" />
+        </div>
         <div class="now-playing-inner">
             <button
                 type="button"
@@ -262,7 +266,7 @@ function onVolumeWheel(e: WheelEvent) {
 .now-playing::before {
     position: absolute;
     inset: 0;
-    z-index: 0;
+    z-index: 1;
     border-radius: inherit;
     background:
         linear-gradient(180deg, oklch(1 0 0 / 0.16) 0%, transparent 44%),
@@ -278,6 +282,42 @@ function onVolumeWheel(e: WheelEvent) {
     pointer-events: none;
 }
 
+/* 当前歌曲封面作为低透明度环境底色，模糊后只留氛围色 */
+.now-ambient {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.now-ambient-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(22px) saturate(1.35);
+    opacity: 0.26;
+    transform: scale(1.2);
+}
+
+.dark .now-ambient-img {
+    opacity: 0.34;
+}
+
+.now-ambient::after {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        transparent 45%,
+        color-mix(in oklab, var(--surface) 38%, transparent) 100%
+    );
+    content: "";
+}
+
 @keyframes now-playing-in {
     from {
         transform: translateY(18px);
@@ -289,7 +329,7 @@ function onVolumeWheel(e: WheelEvent) {
 
 .now-playing-inner {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(280px, 340px) minmax(0, 1fr);
     align-items: center;
@@ -579,6 +619,10 @@ function onVolumeWheel(e: WheelEvent) {
     .now-playing::before {
         display: none;
     }
+
+    .now-ambient {
+        display: none;
+    }
 }
 
 html[data-glass="off"] .now-playing {
@@ -588,6 +632,10 @@ html[data-glass="off"] .now-playing {
 }
 
 html[data-glass="off"] .now-playing::before {
+    display: none;
+}
+
+html[data-glass="off"] .now-ambient {
     display: none;
 }
 
