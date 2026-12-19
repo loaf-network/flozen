@@ -240,7 +240,7 @@ function openPlaylist(id: number) {
 }
 
 .sidebar--collapsed .nav {
-    padding: 10px 10px 8px;
+    padding: 10px 8px 8px;
     /* 收起态只有 3 个导航图标，不需要任何纵向滚动 */
     overflow-y: hidden;
     scrollbar-width: none;
@@ -254,7 +254,7 @@ function openPlaylist(id: number) {
 }
 
 .sidebar--collapsed .foot {
-    padding: 6px 10px 8px;
+    padding: 6px 8px 8px;
 }
 
 .side-head {
@@ -277,7 +277,7 @@ function openPlaylist(id: number) {
     flex: 1;
     min-height: 0;
     padding: 4px 10px 10px;
-    /* 宽度 240↔64px 过渡时避免内容横向溢出触发滚动条 */
+    /* 宽度 240↔48px 过渡时避免内容横向溢出触发滚动条 */
     overflow-x: hidden;
     scrollbar-gutter: auto;
 }
