@@ -33,8 +33,9 @@ import {
     prev,
     setVolume,
     setQuality,
-    toggleShuffle,
-    toggleRepeat,
+    cyclePlayMode,
+    getPlayMode,
+    PLAY_MODE_LABEL,
     QUALITY_OPTIONS,
     qualityIndex,
     type QualityOption,
@@ -82,12 +83,9 @@ function onVolumeWheel(e: WheelEvent) {
     setVolume(player.volume + (e.deltaY > 0 ? -0.05 : 0.05))
 }
 
-// ── 循环模式 ──
-const repeatLabel = computed(() => {
-    if (player.repeatMode === "one") return "单曲循环"
-    if (player.repeatMode === "all") return "列表循环"
-    return "循环关闭"
-})
+// ── 播放模式（顺序 → 列表循环 → 单曲循环 → 随机） ──
+const playMode = computed(() => getPlayMode())
+const playModeLabel = computed(() => PLAY_MODE_LABEL[playMode.value])
 
 // ── 喜欢状态：切歌后丢弃过期结果 ──
 watch(
@@ -153,18 +151,6 @@ function pickQuality(value: QualityOption["value"]) {
 
         <!-- 传输控制 -->
         <div class="flex items-center justify-center gap-1">
-            <AppTooltip :content="player.shuffle ? '随机播放：开' : '随机播放：关'">
-                <AppIconButton
-                    :label="player.shuffle ? '关闭随机播放' : '开启随机播放'"
-                    :active="player.shuffle"
-                    class="media-button"
-                    :aria-pressed="player.shuffle"
-                    @click="toggleShuffle"
-                >
-                    <Shuffle :size="16" />
-                </AppIconButton>
-            </AppTooltip>
-
             <AppTooltip content="上一首">
                 <AppIconButton label="上一首" size="lg" class="media-button" @click="prev">
                     <SkipBack :size="18" fill="currentColor" />
@@ -188,15 +174,15 @@ function pickQuality(value: QualityOption["value"]) {
                 </AppIconButton>
             </AppTooltip>
 
-            <AppTooltip :content="`循环：${repeatLabel}`">
+            <AppTooltip :content="`播放模式：${playModeLabel}`">
                 <AppIconButton
-                    :label="`循环模式：${repeatLabel}`"
-                    :active="player.repeatMode !== 'none'"
+                    :label="`播放模式：${playModeLabel}（点击切换）`"
+                    :active="playMode !== 'sequence'"
                     class="media-button"
-                    :aria-pressed="player.repeatMode !== 'none'"
-                    @click="toggleRepeat"
+                    @click="cyclePlayMode"
                 >
-                    <Repeat1 v-if="player.repeatMode === 'one'" :size="16" />
+                    <Shuffle v-if="playMode === 'shuffle'" :size="16" />
+                    <Repeat1 v-else-if="playMode === 'one'" :size="16" />
                     <Repeat v-else :size="16" />
                 </AppIconButton>
             </AppTooltip>

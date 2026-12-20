@@ -21,15 +21,16 @@ import AppIconButton from "@/components/kit/AppIconButton.vue"
 import PlayQueuePanel from "@/components/player/PlayQueuePanel.vue"
 import PlayerSlider from "@/components/player/PlayerSlider.vue"
 import {
+    cyclePlayMode,
     formatTime,
+    getPlayMode,
     next,
+    PLAY_MODE_LABEL,
     player,
     prev,
     seek,
     setVolume,
     toggle,
-    toggleRepeat,
-    toggleShuffle,
 } from "@/lib/player"
 
 const router = useRouter()
@@ -59,14 +60,8 @@ const progressText = computed(
     () => `${formatTime(displayTime.value)} / ${formatTime(duration.value)}`,
 )
 
-const shuffleLabel = computed(() =>
-    player.shuffle ? "随机播放：开启，点击关闭" : "随机播放：关闭，点击开启",
-)
-const repeatLabel = computed(() => {
-    if (player.repeatMode === "one") return "单曲循环"
-    if (player.repeatMode === "all") return "列表循环"
-    return "循环关闭"
-})
+const playMode = computed(() => getPlayMode())
+const playModeLabel = computed(() => PLAY_MODE_LABEL[playMode.value])
 
 watch(
     () => player.currentSong?.id,
@@ -122,15 +117,6 @@ function onVolumeWheel(e: WheelEvent) {
 
             <div class="now-center">
                 <div class="now-controls" role="group" aria-label="播放控制">
-                    <AppIconButton
-                        :label="shuffleLabel"
-                        :active="player.shuffle"
-                        size="sm"
-                        class="now-ctl"
-                        @click="toggleShuffle"
-                    >
-                        <Shuffle :size="15" />
-                    </AppIconButton>
                     <AppIconButton label="上一首" size="sm" class="now-ctl now-skip" @click="prev">
                         <SkipBack :size="18" fill="currentColor" />
                     </AppIconButton>
@@ -147,13 +133,14 @@ function onVolumeWheel(e: WheelEvent) {
                         <SkipForward :size="18" fill="currentColor" />
                     </AppIconButton>
                     <AppIconButton
-                        :label="`循环播放：${repeatLabel}（点击切换）`"
-                        :active="player.repeatMode !== 'none'"
+                        :label="`播放模式：${playModeLabel}（点击切换）`"
+                        :active="playMode !== 'sequence'"
                         size="sm"
                         class="now-ctl"
-                        @click="toggleRepeat"
+                        @click="cyclePlayMode"
                     >
-                        <Repeat1 v-if="player.repeatMode === 'one'" :size="15" />
+                        <Shuffle v-if="playMode === 'shuffle'" :size="15" />
+                        <Repeat1 v-else-if="playMode === 'one'" :size="15" />
                         <Repeat v-else :size="15" />
                     </AppIconButton>
                 </div>

@@ -1006,6 +1006,23 @@ export function cyclePlayMode() {
     invalidatePlan()
 }
 
+export type PlayMode = "sequence" | "all" | "one" | "shuffle"
+
+export const PLAY_MODE_LABEL: Record<PlayMode, string> = {
+    sequence: "顺序播放",
+    all: "列表循环",
+    one: "单曲循环",
+    shuffle: "随机播放",
+}
+
+/** 当前播放模式（顺序 → 列表循环 → 单曲循环 → 随机 循环切换） */
+export function getPlayMode(): PlayMode {
+    if (player.shuffle) return "shuffle"
+    if (player.repeatMode === "one") return "one"
+    if (player.repeatMode === "all") return "all"
+    return "sequence"
+}
+
 export function addToQueue(song: SearchSong) {
     player.queue.push(song)
 }
