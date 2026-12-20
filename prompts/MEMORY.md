@@ -271,3 +271,4 @@ src-tauri/
 
 - `src/pages/Player.vue`：`.cover` 宽度从 `min(100%, 420px, max(100px, calc(100vh - var(--titlebar-h) - 200px)))` 改为 `min(100%, 420px, max(96px, calc(100vh - var(--titlebar-h) - 320px)))`，按可视高度为标题、信息与控制区预留空间，缩放连续不出现竖向滚动条；`.left` 删除重复的 `justify-content: center`（保留 `justify-content: safe center`）；移除 `@media (max-height: 720px)` 中对 `.cover` 的覆盖（字号规则保留）。
 - 真机验证 1125×734、900×600、999×734、满屏 2880×1716 均无滚动条/截断。
+- **播放控制栏左右对称**：`PlayerControls.vue` 的传输控制行在上一首左侧加入「喜欢」按钮（从下方工具行右组搬上来），与右侧播放模式按钮左右对称。

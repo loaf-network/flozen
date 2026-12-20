@@ -151,6 +151,18 @@ function pickQuality(value: QualityOption["value"]) {
 
         <!-- 传输控制 -->
         <div class="flex items-center justify-center gap-1">
+            <AppTooltip :content="liked ? '取消喜欢' : '喜欢'">
+                <AppIconButton
+                    :label="liked ? '取消喜欢' : '喜欢'"
+                    :disabled="!player.currentSong"
+                    class="media-button"
+                    :aria-pressed="liked"
+                    @click="onLike"
+                >
+                    <Heart :size="17" :fill="liked ? 'currentColor' : 'none'" />
+                </AppIconButton>
+            </AppTooltip>
+
             <AppTooltip content="上一首">
                 <AppIconButton label="上一首" size="lg" class="media-button" @click="prev">
                     <SkipBack :size="18" fill="currentColor" />
@@ -227,18 +239,6 @@ function pickQuality(value: QualityOption["value"]) {
             </div>
 
             <div class="flex items-center gap-1">
-                <AppTooltip :content="liked ? '取消喜欢' : '喜欢'">
-                    <AppIconButton
-                        :label="liked ? '取消喜欢' : '喜欢'"
-                        :disabled="!player.currentSong"
-                        class="media-button"
-                        :aria-pressed="liked"
-                        @click="onLike"
-                    >
-                        <Heart :size="17" :fill="liked ? 'currentColor' : 'none'" />
-                    </AppIconButton>
-                </AppTooltip>
-
                 <AppTooltip content="加入歌单">
                     <AppIconButton
                         label="加入歌单"
