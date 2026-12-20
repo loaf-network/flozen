@@ -178,7 +178,7 @@ src-tauri/
 - 以 `prompts/UI-STANDARD.md` 为准：44px 紧凑标题栏；240px 侧栏（收起 48px，<820px 自动收起）；页面 padding 20/24；`.t-display 28/34` 至 `.t-caption 10/13` 字阶。
 - 功能层少量液态玻璃：`backdrop-filter: blur(24px) saturate(1.4)`；内容层禁用；`prefers-reduced-transparency` 回退不透明。
 - 强调色 5 套（flozen/blue/violet/green/graphite），`src/lib/store.ts` 的 `ACCENTS` 提供亮/暗两套值。
-- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧**搜索胶囊**（`TitleBar.vue` 的 `.search-pill`：搜索图标 +「搜索歌曲或命令」+ `Ctrl K`/`⌘K`，宽 216 高 30 圆角 999，`<640px` 收成 30px 仅图标）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页在主内容列内**悬浮** 72px 玻璃播放坞（居中 `min(100% - 32px, 720px)`、圆角 20、`bottom: 14px`、blur 26px saturate 1.9；左 44px 封面/电平/歌名/歌手，中 随机-上一首-36px 主播放-下一首-循环 + 进度，右 音量 hover 弹出/播放队列/完整播放页）。
+- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧**搜索胶囊**（`TitleBar.vue` 的 `.search-pill`：搜索图标 +「搜索歌曲或命令」+ `Ctrl K`/`⌘K`，宽 216 高 30 圆角 999，`<640px` 收成 30px 仅图标）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页在主内容列内**悬浮** 72px 播放坞（居中 `min(100% - 32px, 720px)`、圆角 20、`bottom: 14px`；黑底 + 封面模糊环境光 + 18% 黑罩，与关闭液体流动背景的播放页一致，不随主题翻转；左 44px 封面/电平/歌名/歌手，中 喜欢-上一首-36px 主播放-下一首-播放模式 + 进度，右 音量 hover 弹出/播放队列/完整播放页）。
 - **命令面板（`CommandPalette.vue`，Ctrl K / 点击搜索胶囊）**：不只是歌曲搜索，含「快速导航」「外观」「播放」「插件命令」「搜索结果」；带关键词时命令分组排在歌曲前。快速导航：首页/搜索/歌单/设置/外观设置/插件/关于/正在播放（仅当前有歌），当前路由标「当前」。外观快捷设置：主题亮/暗/跟随系统、材质玻璃开/关、动效开/关、信息密度、5 套强调色（带色板）。播放：播放/暂停、上一首、下一首、打开播放队列。执行外观命令后**保持面板打开**并派发 `flozen:appearance-sync`（`Appearance.vue` 监听同步）；「打开播放队列」派发 `flozen:open-queue`（`NowPlayingBar.vue` / `PlayerControls.vue` 监听置 `queueOpen = true`）。
 - 动效仅 transform/opacity，时长 90/160/240/360ms；`data-motion="off"` 时全部瞬时。
 
@@ -273,10 +273,8 @@ src-tauri/
 - 真机验证 1125×734、900×600、999×734、满屏 2880×1716 均无滚动条/截断。
 - **播放控制栏左右对称**：`PlayerControls.vue` 的传输控制行在上一首左侧加入「喜欢」按钮（从下方工具行右组搬上来），与右侧播放模式按钮左右对称。
 
-### 2026-12-20 播放坞深色封面玻璃质感与喜欢按钮
+### 2026-12-20 播放坞喜欢按钮与静态背景风格
 
 - `NowPlayingBar.vue` 新增喜欢按钮 `.now-like`（`isSongLiked` / `toggleLike` + `toast`，按当前歌曲 id 初始化与切歌刷新），放在 `.now-controls` 最前，与播放页控制栏一致。
-- 封面明暗自适应：`sampleCoverTone(url)` 以 `${url}?param=20y20` 8×8 canvas 取平均亮度，`lum < 0.42` 时加 `.now-playing--dark`；平均色写入 `--dock-tint`（内联样式）。深色封面下播放坞改为深玻璃 + 白字（`--dock-fg` / `--dock-fg-2` / `--media-rail` 变量），浅色封面仍跟随主题。
-- 材质细节：`::before` 叠加 `--dock-tint` radial（26% → 62% 透明）、斜向高光与顶部渐变及底部内阴影；`::after` 用 inline SVG `feTurbulence`（baseFrequency 0.85、160×160）做颗粒，overlay 混合 opacity .14（深色 .1）；`.now-ambient-img` opacity .42（深色/深封面 .55）、blur 28px saturate 1.75 scale 1.24。
-- 回退：`prefers-reduced-transparency: reduce` 与 `html[data-glass="off"]` 下重置 `--dock-*` 为默认 token、改实色 surface、关闭 backdrop 并隐藏 `::before` / `::after` / `.now-ambient`。
-- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；真机验证浅色/暗色 + 深封面的播放坞观感、喜欢切换、液态玻璃关闭回退。
+- 材质最终方案：用户否定了第一版「取色深色玻璃 + 高光 + 颗粒」（深色封面时发灰发闷），改用「关闭液体流动背景时播放页的静态背景样式」——播放坞底色改为不随主题翻转的 `--media-bg`（#000），封面 `.now-ambient-img` 改为 `div` 背景图，`inset: -24px`、`background-size: 100% 100%`、`filter: blur(28px) brightness(0.5) saturate(1.25)`、`scale(1.12)`，再叠 `.now-ambient::after` 18% 黑罩；控件统一用 `--media-fg` / `--media-fg-2` / `--media-hover` 白色系，主播放按钮白底黑图标，`::after` 仅保留 1px 内描边（`inset 0 0 0 1px oklch(1 0 0 / 0.08)` + 顶部高光）。删除 `sampleCoverTone`、`.now-playing--dark`、`--dock-tint`、颗粒与 backdrop-filter。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；真机验证浅色页面下深色封面的播放坞观感与喜欢按钮。
