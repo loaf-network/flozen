@@ -272,3 +272,11 @@ src-tauri/
 - `src/pages/Player.vue`：`.cover` 宽度从 `min(100%, 420px, max(100px, calc(100vh - var(--titlebar-h) - 200px)))` 改为 `min(100%, 420px, max(96px, calc(100vh - var(--titlebar-h) - 320px)))`，按可视高度为标题、信息与控制区预留空间，缩放连续不出现竖向滚动条；`.left` 删除重复的 `justify-content: center`（保留 `justify-content: safe center`）；移除 `@media (max-height: 720px)` 中对 `.cover` 的覆盖（字号规则保留）。
 - 真机验证 1125×734、900×600、999×734、满屏 2880×1716 均无滚动条/截断。
 - **播放控制栏左右对称**：`PlayerControls.vue` 的传输控制行在上一首左侧加入「喜欢」按钮（从下方工具行右组搬上来），与右侧播放模式按钮左右对称。
+
+### 2026-12-20 播放坞深色封面玻璃质感与喜欢按钮
+
+- `NowPlayingBar.vue` 新增喜欢按钮 `.now-like`（`isSongLiked` / `toggleLike` + `toast`，按当前歌曲 id 初始化与切歌刷新），放在 `.now-controls` 最前，与播放页控制栏一致。
+- 封面明暗自适应：`sampleCoverTone(url)` 以 `${url}?param=20y20` 8×8 canvas 取平均亮度，`lum < 0.42` 时加 `.now-playing--dark`；平均色写入 `--dock-tint`（内联样式）。深色封面下播放坞改为深玻璃 + 白字（`--dock-fg` / `--dock-fg-2` / `--media-rail` 变量），浅色封面仍跟随主题。
+- 材质细节：`::before` 叠加 `--dock-tint` radial（26% → 62% 透明）、斜向高光与顶部渐变及底部内阴影；`::after` 用 inline SVG `feTurbulence`（baseFrequency 0.85、160×160）做颗粒，overlay 混合 opacity .14（深色 .1）；`.now-ambient-img` opacity .42（深色/深封面 .55）、blur 28px saturate 1.75 scale 1.24。
+- 回退：`prefers-reduced-transparency: reduce` 与 `html[data-glass="off"]` 下重置 `--dock-*` 为默认 token、改实色 surface、关闭 backdrop 并隐藏 `::before` / `::after` / `.now-ambient`。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；真机验证浅色/暗色 + 深封面的播放坞观感、喜欢切换、液态玻璃关闭回退。

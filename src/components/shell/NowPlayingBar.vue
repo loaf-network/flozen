@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import {
+    Heart,
     ListMusic,
     Maximize2,
     Pause,
@@ -20,6 +21,7 @@ import AppEqualizer from "@/components/kit/AppEqualizer.vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import PlayQueuePanel from "@/components/player/PlayQueuePanel.vue"
 import PlayerSlider from "@/components/player/PlayerSlider.vue"
+import { isSongLiked, toggleLike } from "@/lib/ncmActions"
 import {
     cyclePlayMode,
     formatTime,
@@ -32,6 +34,7 @@ import {
     setVolume,
     toggle,
 } from "@/lib/player"
+import { toast } from "vue-sonner"
 
 const router = useRouter()
 
@@ -62,6 +65,103 @@ const progressText = computed(
 
 const playMode = computed(() => getPlayMode())
 const playModeLabel = computed(() => PLAY_MODE_LABEL[playMode.value])
+
+// ── 喜欢状态：切歌后丢弃过期结果 ──
+const liked = ref(false)
+const likePending = ref(false)
+
+watch(
+    () => player.currentSong?.id,
+    async (id) => {
+        if (!id) {
+            liked.value = false
+            return
+        }
+        const current = id
+        try {
+            const likedNow = await isSongLiked(id)
+            if (player.currentSong?.id === current) liked.value = likedNow
+        } catch {
+            // 未登录或接口失败时保持默认未喜欢，不打扰用户
+        }
+    },
+    { immediate: true },
+)
+
+async function onLike() {
+    const current = player.currentSong
+    if (!current || likePending.value) return
+    const id = current.id
+    likePending.value = true
+    try {
+        const nowLiked = await toggleLike(current)
+        if (player.currentSong?.id === id) liked.value = nowLiked
+        toast.success(nowLiked ? "已喜欢这首歌。" : "已取消喜欢。")
+    } catch {
+        toast.error("操作失败，请确认已登录网易云账号。")
+    } finally {
+        likePending.value = false
+    }
+}
+
+// ── 封面明暗：决定播放坞用浅色还是深色玻璃 ──
+const darkCover = ref(false)
+const coverTint = ref("")
+let toneSource = ""
+
+function sampleCoverTone(url: string) {
+    const img = new Image()
+    img.crossOrigin = "anonymous"
+    img.onload = () => {
+        if (toneSource !== url) return
+        try {
+            const canvas = document.createElement("canvas")
+            canvas.width = 8
+            canvas.height = 8
+            const ctx = canvas.getContext("2d")
+            if (!ctx) return
+            ctx.drawImage(img, 0, 0, 8, 8)
+            const data = ctx.getImageData(0, 0, 8, 8).data
+            let r = 0
+            let g = 0
+            let b = 0
+            for (let i = 0; i < data.length; i += 4) {
+                r += data[i]
+                g += data[i + 1]
+                b += data[i + 2]
+            }
+            const count = data.length / 4
+            const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / (count * 255)
+            darkCover.value = lum < 0.42
+            coverTint.value = `rgb(${Math.round(r / count)} ${Math.round(g / count)} ${Math.round(b / count)})`
+        } catch {
+            darkCover.value = false
+            coverTint.value = ""
+        }
+    }
+    img.onerror = () => {
+        if (toneSource === url) {
+            darkCover.value = false
+            coverTint.value = ""
+        }
+    }
+    toneSource = url
+    img.src = `${url}?param=20y20`
+}
+
+watch(
+    () => song.value?.al.picUrl,
+    (url) => {
+        if (!url) {
+            toneSource = ""
+            darkCover.value = false
+            coverTint.value = ""
+            return
+        }
+        sampleCoverTone(url)
+    },
+    { immediate: true },
+)
 
 watch(
     () => player.currentSong?.id,
@@ -94,7 +194,13 @@ function onVolumeWheel(e: WheelEvent) {
 </script>
 
 <template>
-    <footer v-if="song" class="now-playing" aria-label="正在播放">
+    <footer
+        v-if="song"
+        class="now-playing"
+        :class="{ 'now-playing--dark': darkCover }"
+        :style="coverTint ? { '--dock-tint': coverTint } : undefined"
+        aria-label="正在播放"
+    >
         <div v-if="ambientCover" class="now-ambient" aria-hidden="true">
             <img class="now-ambient-img" :src="ambientCover" alt="" draggable="false" />
         </div>
@@ -117,6 +223,16 @@ function onVolumeWheel(e: WheelEvent) {
 
             <div class="now-center">
                 <div class="now-controls" role="group" aria-label="播放控制">
+                    <AppIconButton
+                        :label="liked ? '取消喜欢' : '喜欢'"
+                        :active="liked"
+                        :disabled="likePending"
+                        size="sm"
+                        class="now-ctl now-like"
+                        @click="onLike"
+                    >
+                        <Heart :size="16" :fill="liked ? 'currentColor' : 'none'" />
+                    </AppIconButton>
                     <AppIconButton label="上一首" size="sm" class="now-ctl now-skip" @click="prev">
                         <SkipBack :size="18" fill="currentColor" />
                     </AppIconButton>
@@ -212,16 +328,18 @@ function onVolumeWheel(e: WheelEvent) {
 
 <style scoped>
 .now-playing {
-    --dock-bg: oklch(0.985 0.002 60 / 0.5);
+    --dock-bg: oklch(0.985 0.002 60 / 0.44);
     --dock-edge: oklch(0.2 0.01 60 / 0.12);
     --dock-highlight: oklch(1 0 0 / 0.9);
     --dock-hover: color-mix(in oklab, var(--fg) 9%, transparent);
     --dock-shadow:
         0 24px 48px -20px oklch(0.2 0.02 60 / 0.4), 0 8px 18px -8px oklch(0.2 0.02 60 / 0.2),
         0 1px 2px oklch(0.2 0.02 60 / 0.08);
-    --media-fg: var(--fg);
-    --media-fg-2: var(--fg-2);
-    --media-rail: color-mix(in oklab, var(--fg) 15%, transparent);
+    --dock-fg: var(--fg);
+    --dock-fg-2: var(--fg-2);
+    --media-fg: var(--dock-fg);
+    --media-fg-2: var(--dock-fg-2);
+    --media-rail: color-mix(in oklab, var(--dock-fg) 15%, transparent);
     position: absolute;
     right: 0;
     bottom: 14px;
@@ -235,12 +353,12 @@ function onVolumeWheel(e: WheelEvent) {
     -webkit-backdrop-filter: blur(28px) saturate(2);
     backdrop-filter: blur(28px) saturate(2);
     box-shadow: var(--dock-shadow);
-    color: var(--fg);
+    color: var(--dock-fg);
     animation: now-playing-in var(--dur-4) var(--ease-spring) both;
 }
 
 .dark .now-playing {
-    --dock-bg: oklch(0.21 0.006 60 / 0.44);
+    --dock-bg: oklch(0.21 0.006 60 / 0.42);
     --dock-edge: oklch(1 0 0 / 0.16);
     --dock-highlight: oklch(1 0 0 / 0.26);
     --dock-hover: color-mix(in oklab, var(--fg) 11%, transparent);
@@ -249,18 +367,58 @@ function onVolumeWheel(e: WheelEvent) {
         0 1px 2px oklch(0 0 0 / 0.4);
 }
 
+/* 深色封面：切换为深色玻璃 + 浅色文字，避免白色玻璃叠成灰紫色 */
+.now-playing--dark {
+    --dock-bg: oklch(0.17 0.008 60 / 0.44);
+    --dock-edge: oklch(1 0 0 / 0.18);
+    --dock-highlight: oklch(1 0 0 / 0.32);
+    --dock-hover: oklch(1 0 0 / 0.12);
+    --dock-shadow:
+        0 28px 56px -20px oklch(0 0 0 / 0.6), 0 10px 22px -10px oklch(0 0 0 / 0.42),
+        0 1px 2px oklch(0 0 0 / 0.32);
+    --dock-fg: oklch(0.985 0.002 60);
+    --dock-fg-2: oklch(0.84 0.006 60);
+    --media-rail: oklch(1 0 0 / 0.24);
+}
+
 /* 内高光 + 1px 描边，让玻璃有质感（不再叠加强调色光晕） */
 .now-playing::before {
     position: absolute;
     inset: 0;
     z-index: 1;
     border-radius: inherit;
-    background: linear-gradient(180deg, oklch(1 0 0 / 0.16) 0%, transparent 44%);
+    background:
+        radial-gradient(
+            120% 150% at 10% -30%,
+            color-mix(in oklab, var(--dock-tint, transparent) 26%, transparent),
+            transparent 62%
+        ),
+        linear-gradient(112deg, oklch(1 0 0 / 0.2) 0%, oklch(1 0 0 / 0.03) 30%, transparent 48%),
+        linear-gradient(180deg, oklch(1 0 0 / 0.16) 0%, transparent 44%);
     box-shadow:
         inset 0 1px 0 var(--dock-highlight),
-        inset 0 0 0 1px var(--dock-edge);
+        inset 0 0 0 1px var(--dock-edge),
+        inset 0 -16px 28px -24px oklch(0 0 0 / 0.35);
     content: "";
     pointer-events: none;
+}
+
+/* 细颗粒磨砂质感 */
+.now-playing::after {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 160px 160px;
+    mix-blend-mode: overlay;
+    opacity: 0.14;
+    content: "";
+    pointer-events: none;
+}
+
+.now-playing--dark::after {
+    opacity: 0.1;
 }
 
 /* 当前歌曲封面作为低透明度环境底色，模糊后只留氛围色 */
@@ -278,13 +436,14 @@ function onVolumeWheel(e: WheelEvent) {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    filter: blur(24px) saturate(1.5);
-    opacity: 0.46;
+    filter: blur(28px) saturate(1.75);
+    opacity: 0.42;
     transform: scale(1.24);
 }
 
-.dark .now-ambient-img {
-    opacity: 0.52;
+.dark .now-ambient-img,
+.now-playing--dark .now-ambient-img {
+    opacity: 0.55;
 }
 
 @keyframes now-playing-in {
@@ -316,7 +475,7 @@ function onVolumeWheel(e: WheelEvent) {
     justify-self: start;
     padding: 4px 10px 4px 4px;
     border-radius: 12px;
-    color: var(--fg);
+    color: var(--dock-fg);
     text-align: left;
     transition: background-color var(--dur-1) var(--ease-out);
 }
@@ -373,7 +532,7 @@ function onVolumeWheel(e: WheelEvent) {
 }
 
 .now-title {
-    color: var(--fg);
+    color: var(--dock-fg);
     font-size: 14px;
     font-weight: 600;
     line-height: 1.3;
@@ -381,7 +540,7 @@ function onVolumeWheel(e: WheelEvent) {
 }
 
 .now-artist {
-    color: var(--fg-2);
+    color: var(--dock-fg-2);
     font-size: 12px;
     line-height: 1.35;
 }
@@ -406,12 +565,12 @@ function onVolumeWheel(e: WheelEvent) {
     width: 28px;
     height: 28px;
     border-radius: var(--radius-sm);
-    color: var(--fg-2);
+    color: var(--dock-fg-2);
 }
 
 .now-ctl:hover:not(:disabled) {
     background: var(--dock-hover);
-    color: var(--fg);
+    color: var(--dock-fg);
 }
 
 .now-ctl[aria-pressed="true"] {
@@ -422,7 +581,7 @@ function onVolumeWheel(e: WheelEvent) {
 .now-skip {
     width: 28px;
     height: 28px;
-    color: var(--fg);
+    color: var(--dock-fg);
 }
 
 .now-play {
@@ -462,7 +621,7 @@ function onVolumeWheel(e: WheelEvent) {
 .now-time {
     flex-shrink: 0;
     min-width: 2.4ch;
-    color: var(--fg-2);
+    color: var(--dock-fg-2);
     font-size: 12px;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -474,7 +633,7 @@ function onVolumeWheel(e: WheelEvent) {
 
 .now-slider {
     --media-fg: var(--accent);
-    --media-rail: color-mix(in oklab, var(--fg) 15%, transparent);
+    --media-rail: color-mix(in oklab, var(--dock-fg) 15%, transparent);
     flex: 1;
     min-width: 0;
 }
@@ -580,6 +739,10 @@ function onVolumeWheel(e: WheelEvent) {
 /* 无透明/关闭玻璃时回退为实色浮层 */
 @media (prefers-reduced-transparency: reduce) {
     .now-playing {
+        --dock-fg: var(--fg);
+        --dock-fg-2: var(--fg-2);
+        --dock-hover: color-mix(in oklab, var(--fg) 9%, transparent);
+        --media-rail: color-mix(in oklab, var(--fg) 15%, transparent);
         background: var(--surface);
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
@@ -589,18 +752,30 @@ function onVolumeWheel(e: WheelEvent) {
         display: none;
     }
 
+    .now-playing::after {
+        display: none;
+    }
+
     .now-ambient {
         display: none;
     }
 }
 
 html[data-glass="off"] .now-playing {
+    --dock-fg: var(--fg);
+    --dock-fg-2: var(--fg-2);
+    --dock-hover: color-mix(in oklab, var(--fg) 9%, transparent);
+    --media-rail: color-mix(in oklab, var(--fg) 15%, transparent);
     background: var(--surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }
 
 html[data-glass="off"] .now-playing::before {
+    display: none;
+}
+
+html[data-glass="off"] .now-playing::after {
     display: none;
 }
 
