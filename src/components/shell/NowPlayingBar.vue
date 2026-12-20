@@ -262,19 +262,13 @@ function onVolumeWheel(e: WheelEvent) {
         0 1px 2px oklch(0 0 0 / 0.4);
 }
 
-/* 内高光 + 1px 描边 + 强调色微光，让玻璃有质感 */
+/* 内高光 + 1px 描边，让玻璃有质感（不再叠加强调色光晕） */
 .now-playing::before {
     position: absolute;
     inset: 0;
     z-index: 1;
     border-radius: inherit;
-    background:
-        linear-gradient(180deg, oklch(1 0 0 / 0.16) 0%, transparent 44%),
-        radial-gradient(
-            88% 150% at 8% 0%,
-            color-mix(in oklab, var(--accent) 14%, transparent),
-            transparent 62%
-        );
+    background: linear-gradient(180deg, oklch(1 0 0 / 0.16) 0%, transparent 44%);
     box-shadow:
         inset 0 1px 0 var(--dock-highlight),
         inset 0 0 0 1px var(--dock-edge);
@@ -297,25 +291,13 @@ function onVolumeWheel(e: WheelEvent) {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    filter: blur(22px) saturate(1.35);
-    opacity: 0.26;
-    transform: scale(1.2);
+    filter: blur(24px) saturate(1.5);
+    opacity: 0.46;
+    transform: scale(1.24);
 }
 
 .dark .now-ambient-img {
-    opacity: 0.34;
-}
-
-.now-ambient::after {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-        90deg,
-        transparent 0%,
-        transparent 45%,
-        color-mix(in oklab, var(--surface) 38%, transparent) 100%
-    );
-    content: "";
+    opacity: 0.52;
 }
 
 @keyframes now-playing-in {
