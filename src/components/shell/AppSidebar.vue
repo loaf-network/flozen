@@ -83,7 +83,7 @@ function openPlaylist(id: number) {
 
 <template>
     <aside class="sidebar" :class="props.collapsed && 'sidebar--collapsed'">
-        <div v-if="!props.collapsed" class="side-head">
+        <div class="side-head" :inert="props.collapsed">
             <span class="side-label">音乐库</span>
             <AppIconButton label="收起侧边栏" size="xs" @click="emit('toggle')">
                 <PanelLeftClose :size="14" />
@@ -92,11 +92,12 @@ function openPlaylist(id: number) {
 
         <nav class="nav scroll-area" aria-label="音乐库">
             <div class="group">
-                <component
-                    :is="props.collapsed ? AppTooltip : 'div'"
+                <AppTooltip
                     v-for="item in nav"
                     :key="item.to"
-                    v-bind="props.collapsed ? { content: item.label, side: 'right' } : {}"
+                    :content="item.label"
+                    side="right"
+                    :disabled="!props.collapsed"
                     class="nav-trigger"
                 >
                     <RouterLink
@@ -107,67 +108,70 @@ function openPlaylist(id: number) {
                         :aria-current="isActive(item.to, item.exact) ? 'page' : undefined"
                     >
                         <component :is="item.icon" :size="16" class="shrink-0" aria-hidden="true" />
-                        <span v-if="!props.collapsed" class="truncate">{{ item.label }}</span>
+                        <span class="nav-label">{{ item.label }}</span>
                     </RouterLink>
-                </component>
+                </AppTooltip>
             </div>
 
-            <div v-if="!props.collapsed" class="group">
-                <div class="group-head">
-                    <span class="group-label">我的歌单</span>
-                    <AppIconButton
-                        label="刷新歌单"
-                        size="sm"
-                        :disabled="!profile || loading"
-                        @click="load(true)"
-                    >
-                        <RefreshCw :size="13" />
-                    </AppIconButton>
-                </div>
-
-                <div v-if="loading" class="space-y-1 px-1">
-                    <div v-for="i in 5" :key="i" class="flex h-8 items-center gap-2">
-                        <div class="skeleton h-6 w-6 rounded-sm" />
-                        <div class="skeleton h-2.5 flex-1 rounded-xs" />
+            <div class="group group--playlists" :inert="props.collapsed">
+                <div class="group-inner">
+                    <div class="group-head">
+                        <span class="group-label">我的歌单</span>
+                        <AppIconButton
+                            label="刷新歌单"
+                            size="sm"
+                            :disabled="!profile || loading"
+                            @click="load(true)"
+                        >
+                            <RefreshCw :size="13" />
+                        </AppIconButton>
                     </div>
-                </div>
 
-                <template v-else>
-                    <button
-                        v-for="p in displayPlaylists"
-                        :key="p.id"
-                        type="button"
-                        class="nav-item nav-item--sub"
-                        :class="route.path === `/app/playlists/${p.id}` && 'is-active'"
-                        @click="openPlaylist(p.id)"
+                    <div v-if="loading" class="space-y-1 px-1">
+                        <div v-for="i in 5" :key="i" class="flex h-8 items-center gap-2">
+                            <div class="skeleton h-6 w-6 rounded-sm" />
+                            <div class="skeleton h-2.5 flex-1 rounded-xs" />
+                        </div>
+                    </div>
+
+                    <template v-else>
+                        <button
+                            v-for="p in displayPlaylists"
+                            :key="p.id"
+                            type="button"
+                            class="nav-item nav-item--sub"
+                            :class="route.path === `/app/playlists/${p.id}` && 'is-active'"
+                            @click="openPlaylist(p.id)"
+                        >
+                            <AppCover
+                                :src="p.coverImgUrl ? `${p.coverImgUrl}?param=60y60` : ''"
+                                :alt="p.name"
+                                rounded="xs"
+                                class="h-6 w-6 shrink-0"
+                            />
+                            <span class="truncate">{{ p.name }}</span>
+                            <span class="ml-auto shrink-0 text-[10px] tabular-nums text-subtle">
+                                {{ p.trackCount }}
+                            </span>
+                        </button>
+                    </template>
+
+                    <p
+                        v-if="!loading && (failed || !displayPlaylists.length)"
+                        class="empty-hint"
+                        role="status"
                     >
-                        <AppCover
-                            :src="p.coverImgUrl ? `${p.coverImgUrl}?param=60y60` : ''"
-                            :alt="p.name"
-                            rounded="xs"
-                            class="h-6 w-6 shrink-0"
-                        />
-                        <span class="truncate">{{ p.name }}</span>
-                        <span class="ml-auto shrink-0 text-[10px] tabular-nums text-subtle">
-                            {{ p.trackCount }}
-                        </span>
-                    </button>
-                </template>
-
-                <p
-                    v-if="!loading && (failed || !displayPlaylists.length)"
-                    class="empty-hint"
-                    role="status"
-                >
-                    {{ failed ? "歌单加载失败" : profile ? "暂无歌单" : "登录后显示你的歌单" }}
-                </p>
+                        {{ failed ? "歌单加载失败" : profile ? "暂无歌单" : "登录后显示你的歌单" }}
+                    </p>
+                </div>
             </div>
         </nav>
 
         <div class="foot">
-            <component
-                :is="props.collapsed ? AppTooltip : 'div'"
-                v-bind="props.collapsed ? { content: '设置', side: 'right' } : {}"
+            <AppTooltip
+                content="设置"
+                side="right"
+                :disabled="!props.collapsed"
                 class="nav-trigger"
             >
                 <RouterLink
@@ -177,9 +181,9 @@ function openPlaylist(id: number) {
                     :aria-label="props.collapsed ? '设置' : undefined"
                 >
                     <Settings :size="16" class="shrink-0" aria-hidden="true" />
-                    <span v-if="!props.collapsed">设置</span>
+                    <span class="nav-label">设置</span>
                 </RouterLink>
-            </component>
+            </AppTooltip>
 
             <button
                 type="button"
@@ -194,7 +198,7 @@ function openPlaylist(id: number) {
                     <img v-if="profile?.avatarUrl" :src="profile.avatarUrl" alt="" />
                     <span v-else>{{ profile ? profile.nickname.slice(0, 1) : "?" }}</span>
                 </span>
-                <span v-if="!props.collapsed" class="min-w-0 flex-1 text-left">
+                <span class="account-text">
                     <span class="block truncate text-[12px] font-medium">
                         {{ profile?.nickname ?? "未登录" }}
                     </span>
@@ -204,15 +208,13 @@ function openPlaylist(id: number) {
                 </span>
             </button>
 
-            <AppIconButton
-                v-if="props.collapsed"
-                label="展开侧边栏"
-                size="sm"
-                class="mx-auto"
-                @click="emit('toggle')"
-            >
-                <PanelLeftOpen :size="15" />
-            </AppIconButton>
+            <div class="foot-toggle" :inert="!props.collapsed">
+                <div class="foot-toggle-inner">
+                    <AppIconButton label="展开侧边栏" size="sm" @click="emit('toggle')">
+                        <PanelLeftOpen :size="15" />
+                    </AppIconButton>
+                </div>
+            </div>
         </div>
     </aside>
 </template>
@@ -227,16 +229,17 @@ function openPlaylist(id: number) {
     overflow: hidden;
     background: var(--surface);
     border-right: 1px solid var(--sep);
+    transition: width var(--dur-3) var(--ease-out);
 }
 
 .sidebar--collapsed {
     width: var(--sidebar-w-collapsed);
 }
 
-/* 收起后所有行只留图标，居中显示 */
+/* 收起后所有行只留图标：内边距收窄到 48px 宽度的正中，而不是瞬间改对齐方式 */
 .sidebar--collapsed .nav-item {
-    justify-content: center;
-    padding: 0;
+    padding: 0 8px;
+    gap: 0;
 }
 
 .sidebar--collapsed .nav {
@@ -264,6 +267,17 @@ function openPlaylist(id: number) {
     height: 38px;
     flex-shrink: 0;
     padding: 6px 8px 0 16px;
+    overflow: hidden;
+    transition:
+        height var(--dur-3) var(--ease-out),
+        padding-top var(--dur-3) var(--ease-out),
+        opacity var(--dur-2) var(--ease-out);
+}
+
+.sidebar--collapsed .side-head {
+    height: 0;
+    padding-top: 0;
+    opacity: 0;
 }
 
 .side-label {
@@ -280,10 +294,31 @@ function openPlaylist(id: number) {
     /* 宽度 240↔48px 过渡时避免内容横向溢出触发滚动条 */
     overflow-x: hidden;
     scrollbar-gutter: auto;
+    transition: padding var(--dur-3) var(--ease-out);
 }
 
 .group + .group {
     margin-top: 16px;
+}
+
+.group--playlists {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+        grid-template-rows var(--dur-3) var(--ease-out),
+        margin-top var(--dur-3) var(--ease-out),
+        opacity var(--dur-2) var(--ease-out);
+}
+
+.group-inner {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.sidebar--collapsed .group--playlists {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
 }
 
 .group-head {
@@ -319,7 +354,24 @@ function openPlaylist(id: number) {
     color: var(--fg-2);
     transition:
         background-color var(--dur-1) var(--ease-out),
-        color var(--dur-1) var(--ease-out);
+        color var(--dur-1) var(--ease-out),
+        padding var(--dur-3) var(--ease-out),
+        gap var(--dur-3) var(--ease-out);
+}
+
+.nav-label {
+    min-width: 0;
+    max-width: 200px;
+    overflow: hidden;
+    white-space: nowrap;
+    transition:
+        max-width var(--dur-3) var(--ease-out),
+        opacity var(--dur-2) var(--ease-out);
+}
+
+.sidebar--collapsed .nav-label {
+    max-width: 0;
+    opacity: 0;
 }
 
 .nav-item:hover {
@@ -355,6 +407,7 @@ function openPlaylist(id: number) {
     gap: 2px;
     padding: 8px 10px 10px;
     border-top: 1px solid var(--sep);
+    transition: padding var(--dur-3) var(--ease-out);
 }
 
 .account {
@@ -364,8 +417,12 @@ function openPlaylist(id: number) {
     height: 42px;
     padding: 0 8px;
     margin-top: 2px;
+    overflow: hidden;
     border-radius: 7px;
-    transition: background-color 120ms ease;
+    transition:
+        background-color 120ms ease,
+        padding var(--dur-3) var(--ease-out),
+        gap var(--dur-3) var(--ease-out);
 }
 
 .account:hover {
@@ -373,8 +430,49 @@ function openPlaylist(id: number) {
 }
 
 .account--collapsed {
+    padding: 0 4px;
+    gap: 0;
+}
+
+.account-text {
+    min-width: 0;
+    flex: 1;
+    max-width: 200px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: left;
+    transition:
+        max-width var(--dur-3) var(--ease-out),
+        opacity var(--dur-2) var(--ease-out);
+}
+
+.sidebar--collapsed .account-text {
+    max-width: 0;
+    opacity: 0;
+}
+
+.foot-toggle {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+    transition:
+        grid-template-rows var(--dur-3) var(--ease-out),
+        margin-top var(--dur-3) var(--ease-out),
+        opacity var(--dur-2) var(--ease-out);
+}
+
+.foot-toggle-inner {
+    display: flex;
     justify-content: center;
-    padding: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.sidebar--collapsed .foot-toggle {
+    grid-template-rows: 1fr;
+    margin-top: 2px;
+    opacity: 1;
 }
 
 .avatar {

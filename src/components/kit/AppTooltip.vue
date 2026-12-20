@@ -7,8 +7,9 @@ const props = withDefaults(
     defineProps<{
         content: string
         side?: TooltipSide
+        disabled?: boolean
     }>(),
-    { side: "bottom" },
+    { side: "bottom", disabled: false },
 )
 
 const tooltipId = `app-tooltip-${useId()}`
@@ -136,6 +137,7 @@ function maybeHide() {
 }
 
 function onMouseEnter() {
+    if (props.disabled) return
     hovered = true
     scheduleShow()
 }
@@ -146,6 +148,7 @@ function onMouseLeave() {
 }
 
 function onFocusIn(event: FocusEvent) {
+    if (props.disabled) return
     focused = true
     const target = event.target
     if (target instanceof HTMLElement) {
@@ -171,6 +174,16 @@ watch(
     () => props.content,
     () => {
         if (visible.value) void nextTick(updatePosition)
+    },
+)
+
+watch(
+    () => props.disabled,
+    (disabled) => {
+        if (!disabled) return
+        hovered = false
+        focused = false
+        hide()
     },
 )
 
