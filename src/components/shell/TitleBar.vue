@@ -85,7 +85,7 @@ function onTitlebarDblClick(event: MouseEvent) {
                 title="Flozen 首页"
                 @click="router.push('/app')"
             >
-                <span class="brand-glyph">F</span>
+                <span class="brand-logo" aria-hidden="true" />
             </button>
 
             <span class="hairline" aria-hidden="true" />
@@ -243,39 +243,37 @@ function onTitlebarDblClick(event: MouseEvent) {
 }
 
 .brand-mark {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
+    display: flex;
+    align-items: center;
+    height: 28px;
     flex-shrink: 0;
+    padding: 0 4px;
     border-radius: 6px;
-    background: var(--accent);
-    color: var(--accent-fg);
-    box-shadow: var(--shadow-1);
+    color: var(--fg);
     transition:
         opacity var(--dur-1) var(--ease-out),
         transform var(--dur-1) var(--ease-out);
 }
 
 .brand-mark:hover {
-    opacity: 0.9;
+    opacity: 0.78;
 }
 
 .brand-mark:active {
-    transform: scale(0.94);
+    transform: scale(0.97);
 }
 
-.brand-glyph {
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: -0.02em;
+.brand-logo {
+    display: block;
+    height: 19px;
+    aspect-ratio: 777 / 242;
+    background-color: currentColor;
+    -webkit-mask: url("/flozen-wordmark.png") center / contain no-repeat;
+    mask: url("/flozen-wordmark.png") center / contain no-repeat;
 }
 
 .titlebar--overlay .brand-mark {
-    background: rgb(255 255 255 / 0.18);
     color: #fff;
-    box-shadow: none;
 }
 
 .nav-group {

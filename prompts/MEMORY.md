@@ -259,3 +259,7 @@ src-tauri/
 - 键盘：↑↓/Home/End/Enter/Esc、`@mousemove` 更新光标（不用 mouseenter，避免鼠标静止时抢键盘光标）、`@mousedown.prevent`。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；真机（Tauri dev + 网易云登录）验证搜索、导航、主题/强调色/材质即时切换与外观页同步、打开播放队列（17 首）、窄窗布局。
 - 相关文件：`src/components/shell/TitleBar.vue`、`CommandPalette.vue`、`NowPlayingBar.vue`、`src/components/player/PlayerControls.vue`、`src/pages/settings/Appearance.vue`。
+
+### 2026-12-20 四项界面修正
+
+- **标题栏字标**：`TitleBar.vue` 的「F」方块换成 FLOZEN 字标。源图 `public/flozen.png` 按 alpha 包围盒 `456,354–1224,587` 裁成 `public/flozen-wordmark.png`（777×242），用 CSS mask + `currentColor` 着色：`.brand-logo` 高 19px、`aspect-ratio: 777 / 242`，overlay 下为白色。
