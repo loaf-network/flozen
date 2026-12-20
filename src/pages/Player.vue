@@ -383,7 +383,6 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: clamp(8px, 2vh, 24px);
     padding: clamp(8px, 3vh, 24px) clamp(12px, 3vw, 32px);
     grid-row: 1;
@@ -394,7 +393,8 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     justify-content: safe center;
 }
 .cover {
-    width: min(100%, 420px, max(100px, calc(100vh - var(--titlebar-h) - 200px)));
+    /* 按可视高度预留标题、信息与控制区所需空间，窗口缩放时封面连续缩放不产生滚动条 */
+    width: min(100%, 420px, max(96px, calc(100vh - var(--titlebar-h) - 320px)));
     aspect-ratio: 1;
     border-radius: var(--radius-xl);
     overflow: hidden;
@@ -569,9 +569,6 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 }
 
 @media (max-height: 720px) {
-    .cover {
-        width: min(100%, 30vw, 268px, max(88px, calc(100vh - var(--titlebar-h) - 185px)));
-    }
     .name {
         font-size: clamp(16px, 2.2vw, 22px);
     }

@@ -266,3 +266,8 @@ src-tauri/
 - **侧边栏开合动画**：`AppSidebar.vue` 宽度 240↔48px 用 `width var(--dur-3) var(--ease-out)` 过渡；文本（`.nav-label` / `.account-text`）以 `max-width`+`opacity` 渐隐；歌单分组（`.group--playlists` / `.group-inner`）与底部展开按钮（`.foot-toggle` / `.foot-toggle-inner`）用 `grid-template-rows: 1fr↔0fr` 折叠；收起态 `side-head` 高度渐隐。移除折叠态切换 `AppTooltip`/`div` 的组件重建（全部常驻 `<AppTooltip :disabled="!props.collapsed">`；`AppTooltip` 新增 `disabled` prop 并在禁用时立即 hide）；折叠时不可见区域 `inert`。`<style scoped>` 中 `:deep(svg)` 仍在。
 - **播放坞封面底色**：`NowPlayingBar.vue` 去掉 `.now-playing::before` 的强调色 radial 光晕与 `.now-ambient::after` 的 surface 渐变遮罩；`.now-ambient-img` 提高为 `opacity: 0.46`（深色 `0.52`）、`filter: blur(24px) saturate(1.5)`、`scale(1.24)`，让封面颜色直接成为播放坞底色。
 - **播放模式单按钮**：`NowPlayingBar.vue` / `PlayerControls.vue` 移除独立随机按钮，随机/列表循环/单曲循环/顺序合并为一个按钮调用 `cyclePlayMode()`；`player.ts` 新增 `PlayMode`、`PLAY_MODE_LABEL`、`getPlayMode()`，按钮图标与 aria-label 随模式切换（顺序 → 列表循环 → 单曲循环 → 随机）。
+
+### 2026-12-20 播放页自适应窗口
+
+- `src/pages/Player.vue`：`.cover` 宽度从 `min(100%, 420px, max(100px, calc(100vh - var(--titlebar-h) - 200px)))` 改为 `min(100%, 420px, max(96px, calc(100vh - var(--titlebar-h) - 320px)))`，按可视高度为标题、信息与控制区预留空间，缩放连续不出现竖向滚动条；`.left` 删除重复的 `justify-content: center`（保留 `justify-content: safe center`）；移除 `@media (max-height: 720px)` 中对 `.cover` 的覆盖（字号规则保留）。
+- 真机验证 1125×734、900×600、999×734、满屏 2880×1716 均无滚动条/截断。
