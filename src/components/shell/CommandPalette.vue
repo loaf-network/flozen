@@ -26,11 +26,13 @@ import {
     ZapOff,
 } from "@lucide/vue"
 import { toast } from "vue-sonner"
-import { ncmSearch, type SearchSong } from "@/lib/api"
+import type { SearchSong } from "@/lib/api"
+import { musicService, trackToSearchSong } from "@/lib/providers"
 import {
     ACCENTS,
     getAppearance,
     getThemeSync,
+    loadConfig,
     setAccent,
     setDensity,
     setGlass,
@@ -110,6 +112,7 @@ const isMac =
 
 const query = ref("")
 const results = ref<SearchSong[]>([])
+const searchError = ref("")
 const loading = ref(false)
 const cursor = ref(0)
 const input = ref<HTMLInputElement>()
@@ -344,10 +347,10 @@ const items = computed<SearchSong[]>(() =>
 
 const pluginCommands = computed<WebPluginCommand[]>(() => {
     const keyword = query.value.trim().toLowerCase()
-    if (!keyword) return []
     return webUiManager.commands.value
         .filter(
             (command) =>
+                !keyword ||
                 command.title.toLowerCase().includes(keyword) ||
                 command.description?.toLowerCase().includes(keyword),
         )
@@ -487,6 +490,24 @@ const sections = computed<PaletteSection[]>(() => {
         run: () => runPluginCommand(command),
     }))
 
+    const rawKeyword = query.value.trim()
+    const searchAllOptions: PaletteOption[] = rawKeyword
+        ? [
+              {
+                  key: "search-all",
+                  kind: "nav" as const,
+                  title: `在搜索页搜索“${rawKeyword}”`,
+                  subtitle: "打开完整搜索结果",
+                  icon: Search,
+                  cmd: "search-all",
+                  run: () => {
+                      open.value = false
+                      void router.push({ path: "/app/search", query: { q: rawKeyword } })
+                  },
+              },
+          ]
+        : []
+
     if (keyword) {
         // 有查询时命令优先：输入「主题」「插件」等词时快速设置/导航不被歌曲结果压到折叠线下
         push("nav", "快速导航", navOptions)
@@ -494,11 +515,13 @@ const sections = computed<PaletteSection[]>(() => {
         push("playback", "播放", playbackMatched)
         push("plugins", "插件命令", pluginOptions)
         push("songs", "搜索结果", songOptions)
+        push("search-all", "搜索", searchAllOptions)
     } else {
         push("nav", "快速导航", navOptions)
         push("songs", "最近播放", songOptions)
         push("appearance", "外观", appearanceOptions)
         push("playback", "播放", playbackMatched)
+        push("plugins", "插件命令", pluginOptions)
     }
 
     return out
@@ -523,6 +546,7 @@ const listState = computed(() =>
 const liveText = computed(() => {
     if (announcement.value) return announcement.value
     if (loading.value) return "正在搜索"
+    if (searchError.value) return searchError.value
     const total = totalCount.value
     const keyword = query.value.trim()
     if (total === 0) return keyword ? "没有找到相关歌曲或命令" : "还没有播放记录"
@@ -535,6 +559,7 @@ watch(open, async (value) => {
         window.clearTimeout(timer)
         query.value = ""
         results.value = []
+        searchError.value = ""
         loading.value = false
         cursor.value = 0
         announcement.value = ""
@@ -545,6 +570,7 @@ watch(open, async (value) => {
     }
     syncState()
     announcement.value = ""
+    searchError.value = ""
     cursor.value = 0
     await nextTick()
     if (open.value) input.value?.focus({ preventScroll: true })
@@ -555,6 +581,7 @@ watch(query, (value) => {
     const current = ++seq
     cursor.value = 0
     announcement.value = ""
+    searchError.value = ""
     results.value = []
     const keyword = value.trim()
     loading.value = Boolean(keyword)
@@ -563,12 +590,33 @@ watch(query, (value) => {
 })
 
 async function search(keyword: string, current: number) {
+    searchError.value = ""
     try {
-        const res = await ncmSearch(keyword, 8, 0)
+        const providers = await musicService.providers()
         if (current !== seq) return
-        results.value = res.result?.songs ?? []
+        if (!providers.length) {
+            results.value = []
+            searchError.value = "暂无可用音源，请先在设置中启用音乐插件"
+            return
+        }
+        let preferred = ""
+        try {
+            preferred = (await loadConfig()).defaultProviderId
+        } catch {
+            preferred = ""
+        }
+        if (current !== seq) return
+        const providerId = providers.some((provider) => provider.id === preferred)
+            ? preferred
+            : providers[0].id
+        const res = await musicService.search(providerId, keyword, { limit: 8, offset: 0 })
+        if (current !== seq) return
+        results.value = res.tracks.map(trackToSearchSong)
     } catch {
-        if (current === seq) results.value = []
+        if (current === seq) {
+            results.value = []
+            searchError.value = "搜索失败，请稍后重试"
+        }
     } finally {
         if (current === seq) loading.value = false
     }
@@ -798,7 +846,10 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                     <p v-if="loading && totalCount === 0" class="cmdk-empty">正在搜索…</p>
                     <p v-else-if="totalCount === 0" class="cmdk-empty">
                         {{
-                            query.trim() ? "没有找到相关歌曲或命令" : "还没有播放记录，试着搜索一首"
+                            searchError ||
+                            (query.trim()
+                                ? "没有找到相关歌曲或命令"
+                                : "还没有播放记录，试着搜索一首")
                         }}
                     </p>
 

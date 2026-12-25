@@ -10,6 +10,7 @@ import AppButton from "@/components/kit/AppButton.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
 import { getMyPlaylists, addSongToPlaylist, createPlaylistAndAdd } from "@/lib/ncmActions"
+import { musicService, NETEASE_PROVIDER_ID } from "@/lib/providers"
 import type { PlaylistSimple, SearchSong } from "@/lib/api"
 
 const props = defineProps<{ song: SearchSong | null }>()
@@ -27,6 +28,12 @@ watch(open, async (v) => {
     error.value = ""
     newName.value = ""
     try {
+        const providers = await musicService.providers()
+        if (!providers.some((provider) => provider.id === NETEASE_PROVIDER_ID)) {
+            playlists.value = []
+            error.value = "需要安装并启用网易云音乐插件"
+            return
+        }
         playlists.value = await getMyPlaylists()
     } catch {
         error.value = "请先登录网易云账号"

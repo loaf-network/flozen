@@ -20,6 +20,9 @@ const statusText = computed(() => {
     if (props.status === "loading") {
         return props.audience === "pending" ? "正在读取账号状态…" : "正在加载推荐歌单…"
     }
+    if (props.status === "unavailable") {
+        return "当前音源暂不支持推荐歌单，安装并启用网易云音乐插件后可查看。"
+    }
     if (props.status === "empty") {
         return props.audience === "account"
             ? "网易云音乐暂未返回你的推荐歌单，可稍后刷新。"
@@ -39,7 +42,7 @@ const statusText = computed(() => {
         <SectionHeader :title="audience === 'account' ? '为你推荐' : '推荐歌单'">
             <template #trailing>
                 <AppButton
-                    v-if="audience !== 'pending'"
+                    v-if="audience !== 'pending' && status !== 'unavailable'"
                     size="sm"
                     variant="plain"
                     :aria-disabled="busy"
@@ -53,13 +56,19 @@ const statusText = computed(() => {
             </template>
         </SectionHeader>
 
-        <p v-if="audience === 'guest'" class="t-body recommendation-note">
+        <p
+            v-if="audience === 'guest' && status !== 'unavailable'"
+            class="t-body recommendation-note"
+        >
             <RouterLink to="/app/settings/plugins?account=netease">登录网易云音乐</RouterLink
             >，查看你的每日推荐。
         </p>
 
         <div role="status" :class="statusText ? 't-body recommendation-status' : 'sr-only'">
             {{ statusText || (busy ? "正在刷新推荐歌单…" : "已加载推荐歌单。") }}
+            <RouterLink v-if="status === 'unavailable'" to="/app/settings/plugins">
+                前往插件设置
+            </RouterLink>
             <template v-if="status === 'error' && audience === 'account'">
                 登录过期时，请到<RouterLink to="/app/settings/plugins?account=netease"
                     >账号设置</RouterLink

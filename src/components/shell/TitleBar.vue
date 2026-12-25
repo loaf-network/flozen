@@ -33,6 +33,7 @@ const TITLES: Record<string, string> = {
     "settings-appearance": "外观",
     "settings-privacy": "隐私",
     "settings-toolbox": "工具箱",
+    "settings-plugins": "插件",
     "settings-about": "关于",
     player: "正在播放",
 }

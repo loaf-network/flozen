@@ -1,3 +1,4 @@
+import { shallowRef } from "vue"
 import { listPlugins, type PluginInfo } from "@/lib/plugins"
 import { PluginProvider } from "./plugin"
 import type { MusicProvider } from "./types"
@@ -16,6 +17,8 @@ function isNodePlugin(plugin: PluginInfo): boolean {
 export class ProviderRegistry {
     private providers = new Map<string, MusicProvider>()
     private loaded = false
+    /** 供界面响应式读取当前已启用的 Provider 列表。 */
+    readonly items = shallowRef<readonly MusicProvider[]>([])
 
     async refresh(): Promise<MusicProvider[]> {
         const next = new Map<string, MusicProvider>()
@@ -30,7 +33,9 @@ export class ProviderRegistry {
         }
         this.providers = next
         this.loaded = true
-        return this.list()
+        const list = this.list()
+        this.items.value = list
+        return list
     }
 
     async ensureLoaded(): Promise<void> {

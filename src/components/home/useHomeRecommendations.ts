@@ -1,6 +1,7 @@
 import { computed, shallowRef, watch } from "vue"
 import { ncmRecommendedPlaylists, type NcmRecommendedPlaylist } from "@/lib/api/ncm"
 import { post } from "@/lib/api/request"
+import { musicService, NETEASE_PROVIDER_ID } from "@/lib/providers"
 import { ncmSession } from "@/lib/store"
 import type { RecommendationAudience, RecommendationState } from "./types"
 
@@ -76,6 +77,13 @@ async function load(force = false) {
     busy.value = true
     if (snapshot.value.status !== "ready") snapshot.value = LOADING
     try {
+        const providers = await musicService.providers()
+        if (revision !== startedAt) return
+        if (!providers.some((provider) => provider.id === NETEASE_PROVIDER_ID)) {
+            validUntil = performance.now() + CACHE_TTL
+            snapshot.value = { status: "unavailable", playlists: [] }
+            return
+        }
         const result =
             current.audience === "account"
                 ? await ncmRecommendedPlaylists(current.cookie)

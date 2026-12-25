@@ -15,7 +15,12 @@ import { useRoute, useRouter } from "vue-router"
 import { CloudOff, LayoutGrid, List, RotateCw, Search, SearchX } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import { ncmSearchSuggest, type SearchSong } from "@/lib/api"
-import { musicService, NETEASE_PROVIDER_ID, type MusicProvider, type Track } from "@/lib/providers"
+import {
+    musicService,
+    NETEASE_PROVIDER_ID,
+    trackToSearchSong,
+    type MusicProvider,
+} from "@/lib/providers"
 import { loadConfig, saveConfig } from "@/lib/store"
 import { addToQueue, moveQueueItem, play, player } from "@/lib/player"
 import { isSongLiked, toggleLike } from "@/lib/ncmActions"
@@ -103,41 +108,11 @@ const currentProvider = computed(
     () =>
         availableProviders.value.find((provider) => provider.id === selectedProvider.value) ?? null,
 )
+const showRankings = computed(() => selectedProvider.value === NETEASE_PROVIDER_ID)
 const providerLabel = computed(() => currentProvider.value?.name ?? "选择音源")
 const providerItems = computed(() =>
     availableProviders.value.map((provider) => ({ key: provider.id, label: provider.name })),
 )
-
-/** 把任意 Provider 的轨道 ID 映射成稳定的数字，兼容只接受数字 ID 的播放器/队列。 */
-function trackNumericId(track: Track): number {
-    const numeric = typeof track.id === "number" ? track.id : Number(track.id)
-    if (Number.isFinite(numeric)) return numeric
-    let hash = 2166136261
-    const source = `${track.providerId}:${String(track.id)}`
-    for (let i = 0; i < source.length; i += 1) {
-        hash = Math.imul(hash ^ source.charCodeAt(i), 16777619)
-    }
-    return hash >>> 0 || 1
-}
-
-function trackToSearchSong(track: Track): SearchSong {
-    return {
-        id: trackNumericId(track),
-        providerId: track.providerId,
-        providerTrackId: track.id,
-        name: track.name,
-        ar: track.artists.map((artist) => ({
-            id: typeof artist.id === "number" ? artist.id : 0,
-            name: artist.name,
-        })),
-        al: {
-            id: typeof track.album?.id === "number" ? track.album.id : 0,
-            name: track.album?.name ?? "",
-            picUrl: track.album?.coverUrl ?? "",
-        },
-        dt: track.duration ?? 0,
-    }
-}
 
 async function loadProviders() {
     try {
@@ -686,17 +661,27 @@ onBeforeUnmount(() => {
             class="section ranking-section mt-6 max-w-7xl"
             data-section="discover"
         >
-            <SectionHeader title="排行榜">
-                <template #trailing>
-                    <span class="ranking-scroll-hint t-callout text-muted-foreground"
-                        >横向滚动查看更多</span
-                    >
-                </template>
-            </SectionHeader>
-            <SearchRankings @search="searchRankedKeyword" @play="playRankedSong" />
-            <p class="t-callout mt-4 text-muted-foreground">
-                回车搜索，↑ ↓ 选择建议，Esc 收起建议；页面内按 / 可随时回到搜索框。
-            </p>
+            <template v-if="showRankings">
+                <SectionHeader title="排行榜">
+                    <template #trailing>
+                        <span class="ranking-scroll-hint t-callout text-muted-foreground"
+                            >横向滚动查看更多</span
+                        >
+                    </template>
+                </SectionHeader>
+                <SearchRankings @search="searchRankedKeyword" @play="playRankedSong" />
+                <p class="t-callout mt-4 text-muted-foreground">
+                    回车搜索，↑ ↓ 选择建议，Esc 收起建议；页面内按 / 可随时回到搜索框。
+                </p>
+            </template>
+            <AppCard v-else :padded="false">
+                <div class="px-4 py-6 text-center">
+                    <p class="t-headline text-foreground">输入关键词开始搜索</p>
+                    <p class="t-callout mt-1 text-muted-foreground">
+                        当前音源不支持榜单与搜索建议，直接输入歌曲、歌手或专辑名称即可搜索。
+                    </p>
+                </div>
+            </AppCard>
         </section>
 
         <!-- 结果区 -->

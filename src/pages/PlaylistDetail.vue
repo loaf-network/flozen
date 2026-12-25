@@ -34,6 +34,7 @@ import {
     type UserProfile,
 } from "@/lib/api"
 import { loadConfig } from "@/lib/store"
+import { musicService, NETEASE_PROVIDER_ID } from "@/lib/providers"
 import { getCachedDetail, getCachedList, setCachedDetail, setCachedList } from "@/lib/playlistCache"
 import { addToQueue, player, setQueue } from "@/lib/player"
 import { shuffleArray } from "@/lib/utils"
@@ -48,6 +49,7 @@ const detailId = computed(() => Number(route.params.id))
 
 const loggedIn = ref(false)
 const profile = ref<UserProfile | null>(null)
+const ncmAvailable = ref(true)
 
 const playlists = ref<PlaylistSimple[]>([])
 const listLoading = ref(isList.value)
@@ -119,6 +121,12 @@ function ensureLogin() {
 
 async function loadList(force = false) {
     const seq = ++listSeq
+    if (!ncmAvailable.value) {
+        listLoading.value = false
+        listError.value = false
+        playlists.value = []
+        return
+    }
     listLoading.value = true
     listError.value = false
     try {
@@ -156,7 +164,7 @@ async function loadList(force = false) {
 async function loadDetail(id: number, force = false) {
     const seq = ++detailSeq
     detailError.value = false
-    if (!Number.isFinite(id) || id <= 0) {
+    if (!Number.isFinite(id) || id <= 0 || !ncmAvailable.value) {
         detailLoading.value = false
         playlist.value = null
         songs.value = []
@@ -208,6 +216,10 @@ async function loadDetail(id: number, force = false) {
 }
 
 async function loadLiked() {
+    if (!ncmAvailable.value) {
+        likedIds.value = new Set()
+        return
+    }
     try {
         const config = await loadConfig()
         const { ncmCookie, ncmProfile } = config
@@ -315,6 +327,12 @@ function syncView() {
 
 onMounted(async () => {
     try {
+        const providers = await musicService.providers()
+        ncmAvailable.value = providers.some((provider) => provider.id === NETEASE_PROVIDER_ID)
+    } catch {
+        ncmAvailable.value = false
+    }
+    try {
         const config = await loadConfig()
         loggedIn.value = !!config.ncmCookie
         profile.value = config.ncmProfile
@@ -368,6 +386,21 @@ onBeforeUnmount(() => {
                         <AppSkeleton rounded="xs" class="mt-1 h-2.5 w-1/3" />
                     </div>
                 </div>
+
+                <AppEmpty
+                    v-else-if="!ncmAvailable"
+                    title="需要网易云音乐插件"
+                    description="歌单功能由插件提供，请先安装并启用网易云音乐插件。"
+                >
+                    <template #icon>
+                        <ListMusic :size="20" :stroke-width="1.5" />
+                    </template>
+                    <template #action>
+                        <AppButton variant="primary" @click="router.push('/app/settings/plugins')">
+                            打开插件设置
+                        </AppButton>
+                    </template>
+                </AppEmpty>
 
                 <AppEmpty
                     v-else-if="!loggedIn"
@@ -508,6 +541,22 @@ onBeforeUnmount(() => {
                 <template #action>
                     <AppButton variant="secondary" @click="loadDetail(detailId, true)">
                         重试
+                    </AppButton>
+                </template>
+            </AppEmpty>
+
+            <AppEmpty
+                v-else-if="!ncmAvailable"
+                title="需要网易云音乐插件"
+                description="歌单功能由插件提供，请先安装并启用网易云音乐插件。"
+                class="mt-6"
+            >
+                <template #icon>
+                    <ListMusic :size="20" :stroke-width="1.5" />
+                </template>
+                <template #action>
+                    <AppButton variant="primary" @click="router.push('/app/settings/plugins')">
+                        打开插件设置
                     </AppButton>
                 </template>
             </AppEmpty>
