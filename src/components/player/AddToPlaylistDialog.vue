@@ -3,20 +3,21 @@ import { ref, watch } from "vue"
 import { toast } from "vue-sonner"
 import { ListPlus, Music, Plus } from "@lucide/vue"
 import AppSheet from "@/components/kit/AppSheet.vue"
-import AppListRow from "@/components/kit/AppListRow.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppInput from "@/components/kit/AppInput.vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
+import AppTag from "@/components/kit/AppTag.vue"
 import { getMyPlaylists, addSongToPlaylist, createPlaylistAndAdd } from "@/lib/ncmActions"
-import { musicService, NETEASE_PROVIDER_ID } from "@/lib/providers"
+import { musicService, NETEASE_PROVIDER_ID, trackIdForProvider } from "@/lib/providers"
 import type { PlaylistSimple, SearchSong } from "@/lib/api"
 
 const props = defineProps<{ song: SearchSong | null }>()
 const open = defineModel<boolean>("open", { default: false })
 
 const playlists = ref<PlaylistSimple[]>([])
+const providerNames = ref<Record<string, string>>({})
 const loading = ref(false)
 const error = ref("")
 const newName = ref("")
@@ -29,6 +30,9 @@ watch(open, async (v) => {
     newName.value = ""
     try {
         const providers = await musicService.providers()
+        providerNames.value = Object.fromEntries(
+            providers.map((provider) => [provider.id, provider.name]),
+        )
         if (!providers.some((provider) => provider.id === NETEASE_PROVIDER_ID)) {
             playlists.value = []
             error.value = "需要安装并启用网易云音乐插件"
@@ -42,10 +46,29 @@ watch(open, async (v) => {
     }
 })
 
+function providerBadge(playlist: PlaylistSimple): string {
+    const providerId = playlist.providerId?.trim()
+    if (!providerId || providerId === NETEASE_PROVIDER_ID) return ""
+    return providerNames.value[providerId] ?? providerId
+}
+
+/** 获取歌曲在网易云下的曲目 ID：当前网易云歌曲直接取值，未来跨平台同曲可取已匹配来源。 */
+function neteaseSongId(song: SearchSong): number | undefined {
+    const raw = trackIdForProvider(song, NETEASE_PROVIDER_ID)
+    if (raw === undefined) return undefined
+    const id = typeof raw === "number" ? raw : Number(raw)
+    return Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
 async function addTo(pid: number) {
     if (!props.song) return
+    const songId = neteaseSongId(props.song)
+    if (!songId) {
+        toast.error("这首歌暂未匹配到网易云音源，无法加入网易云歌单。")
+        return
+    }
     try {
-        await addSongToPlaylist(pid, props.song.id)
+        await addSongToPlaylist(pid, songId)
         toast.success("已添加到歌单。")
         open.value = false
     } catch (e) {
@@ -59,9 +82,14 @@ async function addTo(pid: number) {
 async function createAndAdd() {
     const name = newName.value.trim()
     if (!name || !props.song) return
+    const songId = neteaseSongId(props.song)
+    if (!songId) {
+        toast.error("这首歌暂未匹配到网易云音源，无法加入网易云歌单。")
+        return
+    }
     creating.value = true
     try {
-        await createPlaylistAndAdd(name, props.song.id)
+        await createPlaylistAndAdd(name, songId)
         toast.success(`已创建歌单「${name}」并添加歌曲。`)
         open.value = false
     } catch (e) {
@@ -81,9 +109,9 @@ async function createAndAdd() {
         title="加入歌单"
         :description="song ? `将「${song.name}」添加到歌单` : ''"
         side="center"
-        :width="420"
+        :width="480"
     >
-        <div class="scroll-area flex max-h-72 flex-col gap-3 overflow-y-auto">
+        <div class="scroll-area max-h-80 overflow-y-auto pr-1">
             <div v-if="loading" class="grid place-items-center py-10">
                 <AppSpinner :size="18" class="text-muted-foreground" />
             </div>
@@ -103,26 +131,43 @@ async function createAndAdd() {
                     </template>
                 </AppEmpty>
 
-                <AppListRow
-                    v-for="p in playlists"
-                    :key="p.id"
-                    :title="p.name"
-                    :subtitle="`${p.trackCount} 首`"
-                    @click="addTo(p.id)"
-                >
-                    <template #leading>
+                <div v-else class="grid grid-cols-2 gap-2.5">
+                    <button
+                        v-for="p in playlists"
+                        :key="p.id"
+                        type="button"
+                        :title="p.name"
+                        :aria-label="`将歌曲添加到歌单「${p.name}」`"
+                        class="group flex min-h-16 min-w-0 items-center gap-2.5 rounded-md border border-border bg-muted/50 p-2.5 text-left transition-colors duration-150 hover:bg-accent"
+                        @click="addTo(p.id)"
+                    >
                         <AppCover
                             :src="p.coverImgUrl ? `${p.coverImgUrl}?param=80y80` : null"
                             :alt="p.name"
                             rounded="sm"
-                            :icon-size="16"
-                            class="h-9 w-9 shrink-0"
+                            :icon-size="18"
+                            class="h-10 w-10 shrink-0"
                         />
-                    </template>
-                    <template #trailing>
-                        <ListPlus :size="15" class="shrink-0 text-subtle" />
-                    </template>
-                </AppListRow>
+                        <span class="min-w-0 flex-1">
+                            <span
+                                class="block truncate text-[13px] leading-[18px] font-medium text-foreground"
+                            >
+                                {{ p.name }}
+                            </span>
+                            <span
+                                class="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-[14px] text-muted-foreground"
+                            >
+                                <span class="shrink-0 tabular-nums">{{ p.trackCount }} 首</span>
+                                <AppTag v-if="providerBadge(p)">{{ providerBadge(p) }}</AppTag>
+                            </span>
+                        </span>
+                        <ListPlus
+                            :size="15"
+                            class="shrink-0 text-subtle transition-colors duration-150 group-hover:text-foreground"
+                            aria-hidden="true"
+                        />
+                    </button>
+                </div>
             </template>
         </div>
 

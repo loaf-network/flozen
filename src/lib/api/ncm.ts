@@ -1,4 +1,5 @@
 import { post } from "./request"
+import type { TrackSource } from "../providers/types"
 
 // ─── Types ───
 
@@ -51,6 +52,10 @@ export interface SearchSong {
     providerId?: string
     /** 插件原始 ID（可能不是数字），播放时交给对应 Provider。 */
     providerTrackId?: string | number
+    /** 跨平台匹配到的逻辑歌曲 ID（预留；后续多平台同曲匹配填充）。 */
+    canonicalId?: string
+    /** 同一首歌在其它 Provider 的候选来源（预留；后续多平台同曲匹配填充）。 */
+    sources?: TrackSource[]
 }
 
 // /search/suggest 返回结构与 /cloudsearch 不同：songs 使用 artists/album/duration，
@@ -100,6 +105,8 @@ export interface PlaylistSimple {
     trackCount: number
     playCount: number
     creator?: { nickname: string; userId: number }
+    /** 歌单所属平台 Provider ID（预留：当前网易云歌单可留空，后续多平台歌单汇总时填写）。 */
+    providerId?: string
 }
 
 export interface PlaylistDetailRes {

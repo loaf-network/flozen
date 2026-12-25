@@ -8,6 +8,7 @@ import type {
     ProviderSongUrlOptions,
     ProviderSongUrlResult,
     Track,
+    TrackSource,
 } from "./types"
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -29,6 +30,24 @@ function normalizeArtists(value: unknown): ProviderArtist[] {
         artists.push({ id: asId(record.id), name: record.name })
     }
     return artists
+}
+
+function normalizeSources(value: unknown): TrackSource[] | undefined {
+    if (!Array.isArray(value)) return undefined
+    const sources: TrackSource[] = []
+    for (const item of value) {
+        const record = asRecord(item)
+        const providerId = typeof record.providerId === "string" ? record.providerId.trim() : ""
+        const trackId = asId(record.trackId ?? record.id)
+        if (!providerId || trackId === undefined) continue
+        sources.push({
+            providerId,
+            trackId,
+            priority: typeof record.priority === "number" ? record.priority : undefined,
+            confidence: typeof record.confidence === "number" ? record.confidence : undefined,
+        })
+    }
+    return sources.length ? sources : undefined
 }
 
 function normalizeTrack(value: unknown, providerId: string): Track | null {
@@ -57,6 +76,8 @@ function normalizeTrack(value: unknown, providerId: string): Track | null {
                 : typeof record.dt === "number"
                   ? record.dt
                   : undefined,
+        canonicalId: typeof record.canonicalId === "string" ? record.canonicalId : undefined,
+        sources: normalizeSources(record.sources),
         raw: value,
     }
 }

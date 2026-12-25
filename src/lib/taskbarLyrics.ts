@@ -2,6 +2,7 @@ import { watch } from "vue"
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { loadConfig, type TaskbarLyricsPosition } from "./store"
+import { trackKey } from "./providers/identity"
 import { player } from "./player"
 
 export interface TaskbarLyricsPayload {
@@ -127,9 +128,7 @@ async function startCoordinator() {
     stopWatch = watch(
         () =>
             [
-                player.currentSong
-                    ? `${player.currentSong.providerId ?? "netease"}:${player.currentSong.providerTrackId ?? player.currentSong.id}`
-                    : "",
+                player.currentSong ? trackKey(player.currentSong) : "",
                 player.currentLyricIndex,
                 player.lyrics,
                 player.playing,

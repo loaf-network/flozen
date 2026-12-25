@@ -315,3 +315,13 @@ src-tauri/
 - **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`、`cargo check`（隔离 target + `RC`）通过；UIA 实测 Appearance 分段等宽、CommandPalette 默认 18 项且无外观组、搜索「主题」可返回主题/强调色命令、任务栏歌词点击穿透与点击任务栏后 z-order 保持/瞬时恢复、不遮挡开始按钮。
 - **已知注意**：SMTC 媒体弹窗显示名依赖 Windows 对进程 AUMID + registry DisplayName 的解析；当前环境无有效播放故未触发 SMTC 会话做 OSD 截图验证；跨进程 owner 方案勿恢复。
 
+### 2026-12-26 加入歌单双列卡片与多平台同曲映射铺垫
+
+- **加入歌单双列横排**：`AddToPlaylistDialog.vue` 弹层加宽至 480，歌单改为 `grid grid-cols-2 gap-2.5` 卡片（40px 封面、标题/曲目数/可选来源标签、ListPlus 图标），`max-h-80` 滚动；保留加载/错误/空态与底部新建表单。UIA 实测每排 2 张卡片（380×113 物理像素）。
+- **多平台歌单适配铺垫**：`PlaylistSimple` 增加 `providerId?`；对话框加载 Provider 名称映射，非网易云歌单显示 `AppTag` 来源标签；添加歌曲时改用 `trackIdForProvider(song, NETEASE_PROVIDER_ID)` 取网易云曲目 ID（当前网易云歌曲结果不变，未来跨平台同曲可直接取 `sources` 中匹配到的网易云 ID，未匹配则 toast 提示）。
+- **同曲多源身份工具**：新增 `src/lib/providers/identity.ts`（经 `providers/index.ts` 导出）：`normalizeProviderId`、`trackSourceKey`、`trackKey`、`toTrackSource`、`dedupeTrackSources`、`collectTrackSources`、`findTrackSource`、`trackIdForProvider`、`selectTrackSource`、`normalizeMatchText`、`canonicalTrackKey`、`toCanonicalTrack`。
+- **类型与透传预留**：`providers/types.ts` 新增 `TrackSource`（providerId/trackId/priority/confidence）与 `CanonicalTrack`，`Track` 与 `SearchSong` 增加可选 `canonicalId`、`sources`；`plugin.ts` 解析插件结果中的可选 `canonicalId`/`sources`；`convert.ts` 透传到 SearchSong；`player.ts` 的 `songKey` 与 `taskbarLyrics.ts` 监听键统一改用 `trackKey`。
+- **后续接入方式**：后续匹配器为同曲回填 `sources`/`canonicalId` 后，播放源选择/回退可用 `selectTrackSource`，跨平台写歌单可用 `trackIdForProvider`，多平台歌单可用 `providerId` 显示来源徽标。
+- **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build` 通过；UIA 实测歌单卡片双列排布。
+- **已知注意**：`canonicalId`/`sources` 目前为预留字段，尚无同曲匹配器填充；播放仍使用曲目自身 Provider，多源回退与匹配 UI 待后续实现。
+

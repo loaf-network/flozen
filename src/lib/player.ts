@@ -2,7 +2,7 @@ import { reactive, ref, watch } from "vue"
 import { toast } from "vue-sonner"
 import router from "@/router"
 import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
-import { musicService, NETEASE_PROVIDER_ID, type Track } from "./providers"
+import { musicService, NETEASE_PROVIDER_ID, trackKey, type Track } from "./providers"
 import { parseLyrics, getCurrentLine, type LyricLine } from "./lyrics"
 import { getCachedLyrics, setCachedLyrics } from "./lyricsCache"
 import { loadConfig, ncmSession, saveConfig } from "./store"
@@ -418,7 +418,7 @@ const backStack: string[] = []
 const BACK_STACK_LIMIT = 100
 
 function songKey(song: SearchSong): string {
-    return `${song.providerId ?? NETEASE_PROVIDER_ID}:${song.providerTrackId ?? song.id}`
+    return trackKey(song)
 }
 
 function pushBackStack(song: SearchSong | null) {

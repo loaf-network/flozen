@@ -32,5 +32,7 @@ export function trackToSearchSong(track: Track): SearchSong {
             picUrl: track.album?.coverUrl ?? "",
         },
         dt: track.duration ?? 0,
+        canonicalId: track.canonicalId,
+        sources: track.sources ? track.sources.map((source) => ({ ...source })) : undefined,
     }
 }
