@@ -16,6 +16,7 @@ import {
 } from "@/lib/store"
 import { next, prev, toggle } from "@/lib/player"
 import { syncCloseToTray } from "@/lib/desktop"
+import { disposeTaskbarLyrics, initTaskbarLyrics } from "@/lib/taskbarLyrics"
 import { applyCustomization, installCustomizeApi } from "@/lib/customize"
 import { webUiManager } from "@/lib/plugins"
 import "vue-sonner/style.css"
@@ -94,12 +95,14 @@ onMounted(async () => {
         }
     }
     void webUiManager.refresh()
+    void initTaskbarLyrics()
 })
 
 onBeforeUnmount(() => {
     window.removeEventListener("keydown", onKeydown)
     for (const stop of unlistenTray) stop()
     unlistenTray = []
+    disposeTaskbarLyrics()
 })
 </script>
 

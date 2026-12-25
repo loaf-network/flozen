@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
-import { Info, Palette, Puzzle, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
+import { Info, Palette, Captions, Puzzle, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import PageHeader from "@/components/kit/PageHeader.vue"
 import AppCard from "@/components/kit/AppCard.vue"
@@ -98,6 +98,20 @@ function go(path: string) {
                     </template>
                     <template #trailing>
                         <span class="text-[12px] text-muted-foreground">{{ themeLabel }}</span>
+                    </template>
+                </AppListRow>
+                <AppListRow
+                    title="任务栏歌词"
+                    subtitle="在 Windows 11 任务栏上显示当前歌词"
+                    chevron
+                    @click="go('/app/settings/taskbar-lyrics')"
+                >
+                    <template #leading>
+                        <span
+                            class="grid h-7 w-7 place-items-center rounded-md bg-muted text-muted-foreground"
+                        >
+                            <Captions :size="15" class="text-muted-foreground" aria-hidden="true" />
+                        </span>
                     </template>
                 </AppListRow>
                 <AppListRow

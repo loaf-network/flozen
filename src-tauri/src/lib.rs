@@ -2,6 +2,8 @@
 mod desktop;
 #[cfg(desktop)]
 mod plugin_runtime;
+#[cfg(desktop)]
+mod taskbar_lyrics;
 #[cfg(mobile)]
 mod smtc_mobile;
 
@@ -188,6 +190,8 @@ pub fn run() {
             desktop::get_autostart_enabled,
             #[cfg(desktop)]
             desktop::set_autostart_enabled,
+            #[cfg(desktop)]
+            taskbar_lyrics::sync_taskbar_lyrics,
             #[cfg(not(desktop))]
             ncm_request,
             #[cfg(target_os = "windows")]

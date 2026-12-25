@@ -57,6 +57,11 @@ const router = createRouter({
                     component: () => import("@/pages/settings/Toolbox.vue"),
                 },
                 {
+                    path: "settings/taskbar-lyrics",
+                    name: "settings-taskbar-lyrics",
+                    component: () => import("@/pages/settings/TaskbarLyrics.vue"),
+                },
+                {
                     path: "settings/plugins",
                     name: "settings-plugins",
                     component: () => import("@/pages/settings/Plugins.vue"),

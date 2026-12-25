@@ -290,3 +290,17 @@ src-tauri/
 - 用户最终否定模糊封面环境底（浅色仍发灰、丑），要求「浅色用很淡的颜色稍微染一下背景，深色可深一点，注意对比度和音量条」。`NowPlayingBar.vue` 删除 `.now-ambient` DOM/CSS；新增 `sampleDockTint()`（封面 12×12 canvas 取色，按饱和度平方加权平均色相，饱和度 `clamp(avgSat*1.9, .05, .68)`、亮度 55%，写入 `--dock-tint`）。`.now-playing` 底色 `linear-gradient(180deg, var(--dock-sheen), transparent 46%)` + `color-mix(in oklab, var(--dock-tint) 10%, oklch(1 0 0 / .88))` + `backdrop-filter: blur(24px) saturate(1.25)`；浅色文字用 `--fg`/`--fg-2`/`--sep-strong`，深色用 `--media-fg` 等。`.dark .now-playing` 底色 `24% --dock-tint + oklch(0.13 0.004 60 / .9)`，`--dock-sheen: oklch(1 0 0 / .1)`。`--dock-rail` 供进度条；音量 `PlayerSlider` 加 `now-volume-slider` 并共享 `--media-fg/--media-rail` 覆盖，修复空白音量条。`prefers-reduced-transparency` 与 `html[data-glass="off"]` 下回退 `--surface` 并关闭 backdrop。
 - 播放页顶栏：`TitleBar.vue` 在 `overlay`（player）时隐藏 `.brand-mark`、`.hairline`、前进按钮、`.crumb`，仅保留返回按钮。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；实机验证浅/暗主题播放坞、音量条、播放页顶栏。
+
+
+### 2026-12-26 第一阶段优化、系统托盘、歌词校准与任务栏歌词
+
+- **Provider 能力与降级**：`ProviderRegistry.items` 响应式；CommandPalette 改为走 `musicService` 与 `defaultProviderId`，增加「在搜索页搜索」与默认视图插件命令；Search/Home/PlaylistDetail/AddToPlaylistDialog 在未启用网易云插件时优雅提示，不再直接报错；抽出 `providers/convert.ts` 的 `trackNumericId` / `trackToSearchSong`。
+- **缓存失效**：`playlistCache` 新增 `invalidateDetail` / `invalidateList` / `clearPlaylistCache` 并监听账号切换清空；`ncmActions` 新增 `getLikedIds`、`createPlaylist`、`deletePlaylist`、`removeSongFromPlaylist`，变更后失效缓存；`player.ts` 在账号切换时清理 `qualityFallbackCache` 与预加载。
+- **播放器**：`prev()` 增加切歌历史栈（随机模式也真实回退）；单曲循环改为直接从头重播不再重新请求 URL/歌词；audio error 自动重取一次音源并 toast 报错；预加载提前到剩余 30s 或播放 15s；历史去重与队列/预加载判断改用 provider 组合键。
+- **歌单与搜索**：歌单列表可新建歌单；自己的歌单支持删除、从歌单移除曲目；搜索页记录最近搜索（最多 12 条，可单条移除/清空）。
+- **系统托盘/自启**：`desktop.rs` 创建托盘菜单（显示、播放暂停、上/下一首、退出），关闭窗口时按 `closeToTray` 隐藏到托盘；`Toolbox.vue` 增加关闭到托盘与开机自启开关（开机自启用 Windows 注册表 Run 项，macOS LaunchAgents / Linux .desktop 自实现，未引入新依赖）。
+- **歌词 offset/缓存**：`lyrics.ts` 解析 `[offset:ms]`（正值提前）；`PlayerControls.vue` 新增歌词偏移面板，按歌曲记忆 `lyricOffsets`（±15s，正数延后），`player.ts` 通过 `player.lyricOffset` 计算行索引且点击歌词行补偿偏移；`lyricsCache.ts` 内存 LRU 120 首，`preloadNext`/`loadAndPlay` 复用缓存，歌词请求失败不阻断播放。
+- **Windows 11 任务栏歌词**：新增独立页面 `lyrics.html` + `src/taskbar-lyrics/`（透明悬浮窗 `taskbar-lyrics`），`taskbar_lyrics.rs` 通过 Win32 查找 `Shell_TrayWnd` / `TrayNotifyWnd` 定位到托盘左侧（可选左/中/右、宽 320/420/520），鼠标穿透、不抢焦点、置顶不激活，读取 `SystemUsesLightTheme` 适配颜色；`src/lib/taskbarLyrics.ts` 监听播放器与歌词变化推送状态；设置页 `/app/settings/taskbar-lyrics` 与 Settings/CommandPalette 入口。**当前仅 Windows 支持**，其他平台显示不支持。
+- **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`（含 `dist/lyrics.html`）、`cargo check --target-dir src-tauri/target/check-cargo`（需设置 `RC` 指向 Windows SDK rc.exe）通过；tauri dev 成功重建，运行中可见隐藏的 `taskbar-lyrics` 窗口与托盘图标。
+- **已知注意**：tauri dev 运行时旧 `target/debug` 下 `ncm-node.exe` 被占用，`cargo check` 请使用独立 `--target-dir`；Windows 任务栏歌词只支持主任务栏水平方向，自动隐藏任务栏时自动隐藏浮层；其他平台暂未实现。
+

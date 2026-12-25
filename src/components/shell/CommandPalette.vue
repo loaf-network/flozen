@@ -6,6 +6,7 @@ import {
     Home,
     Info,
     Layers,
+    Captions,
     ListMusic,
     Monitor,
     Moon,
@@ -215,6 +216,15 @@ const navDefs: NavDef[] = [
         to: "/app/settings/plugins",
         routeNames: ["settings-plugins"],
         keywords: ["插件", "扩展", "plugins"],
+    },
+    {
+        id: "nav-taskbar-lyrics",
+        title: "任务栏歌词",
+        description: "Windows 11 任务栏歌词显示设置",
+        icon: Captions,
+        to: "/app/settings/taskbar-lyrics",
+        routeNames: ["settings-taskbar-lyrics"],
+        keywords: ["任务栏歌词", "桌面歌词", "歌词", "taskbar"],
     },
     {
         id: "nav-about",

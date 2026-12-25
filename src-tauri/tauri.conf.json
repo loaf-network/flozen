@@ -15,6 +15,25 @@
         "width": 800,
         "height": 600,
         "decorations": false
+      },
+      {
+        "label": "taskbar-lyrics",
+        "url": "lyrics.html",
+        "title": "Flozen 任务栏歌词",
+        "width": 420,
+        "height": 48,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "closable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "focusable": false,
+        "shadow": false
       }
     ],
     "security": {

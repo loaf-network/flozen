@@ -444,23 +444,31 @@ function popPreviousIndex(): number {
 // ── 歌词偏移持久化（按歌曲键保存在本地配置） ──
 const LYRIC_OFFSET_LIMIT = 15
 let lyricOffsets: Record<string, number> | null = null
+let lyricOffsetsLoading: Promise<Record<string, number>> | null = null
 
 async function ensureLyricOffsets(): Promise<Record<string, number>> {
     if (lyricOffsets) return lyricOffsets
-    try {
-        const config = await loadConfig()
-        const raw = config.lyricOffsets
-        const next: Record<string, number> = {}
-        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-            for (const [key, value] of Object.entries(raw)) {
-                if (typeof value === "number" && Number.isFinite(value)) next[key] = value
+    if (lyricOffsetsLoading) return lyricOffsetsLoading
+    const loading = (async () => {
+        try {
+            const config = await loadConfig()
+            const raw = config.lyricOffsets
+            const next: Record<string, number> = {}
+            if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+                for (const [key, value] of Object.entries(raw)) {
+                    if (typeof value === "number" && Number.isFinite(value)) next[key] = value
+                }
             }
+            lyricOffsets = next
+        } catch {
+            lyricOffsets = {}
         }
-        lyricOffsets = next
-    } catch {
-        lyricOffsets = {}
-    }
-    return lyricOffsets
+        return lyricOffsets ?? {}
+    })().finally(() => {
+        lyricOffsetsLoading = null
+    })
+    lyricOffsetsLoading = loading
+    return loading
 }
 
 async function loadLyricOffsetFor(song: SearchSong) {
@@ -946,6 +954,20 @@ async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
         if (cached) {
             preloaded = null
             activateTrack(song, cached.url, cached.quality, seekTo, cached.lyrics)
+            if (cached.lyrics.length > 0) return
+            const cacheKey = songKey(song)
+            const cachedLyrics = getCachedLyrics(cacheKey)
+            if (cachedLyrics) {
+                player.lyrics = cachedLyrics
+                syncLyricIndex(true)
+                return
+            }
+            const lyricRes = await musicService.lyric(songTrack(song)).catch(() => null)
+            if (seq !== loadSeq || !lyricRes) return
+            const lyrics = parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric)
+            if (lyricRes.lrc || lyricRes.tlyric) setCachedLyrics(cacheKey, lyrics)
+            player.lyrics = lyrics
+            syncLyricIndex(true)
             return
         }
         const { url, data: urlData, quality } = await fetchSongUrl(song)
@@ -1035,10 +1057,17 @@ export async function play(song?: SearchSong) {
         }
         loadAndPlay(song)
     } else if (player.currentSong) {
-        if (!audio.src) {
+        if (!audio.src || audio.error) {
+            audioRetryKey = ""
             // 地址尚未返回时忽略重复播放；成功换源后才清掉恢复位置。
-            if (!player.loading) void loadAndPlay(player.currentSong, resumeTime)
+            if (!player.loading) {
+                void loadAndPlay(
+                    player.currentSong,
+                    audio.error ? player.currentTime || resumeTime : resumeTime,
+                )
+            }
         } else {
+            audioRetryKey = ""
             audio.play().catch(() => {})
         }
     }
