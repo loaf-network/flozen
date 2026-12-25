@@ -181,7 +181,7 @@ function onWidth(value: string) {
             <SettingsGroup label="任务栏歌词" name="taskbar-lyrics">
                 <SettingsRow
                     title="启用任务栏歌词"
-                    description="开启后会在任务栏显示当前播放歌曲的歌词，悬浮层支持鼠标穿透。"
+                    description="开启后在任务栏空白区域显示当前歌曲歌词，自动跟随任务栏深浅色与显隐。"
                 >
                     <template #leading>
                         <span
@@ -199,19 +199,24 @@ function onWidth(value: string) {
                 </SettingsRow>
                 <SettingsRow
                     title="显示位置"
-                    description="相对于任务栏的水平位置，默认位于系统托盘左侧。"
+                    description="优先放置在任务栏对应一侧的空白区域，自动避让开始菜单、应用图标与系统托盘。"
                 >
                     <AppSegmented
                         :model-value="position"
                         :options="positionOptions"
+                        :disabled="!enabled || saving"
                         aria-label="任务栏歌词显示位置"
                         @update:model-value="onPosition"
                     />
                 </SettingsRow>
-                <SettingsRow title="显示宽度" description="较长的歌词会自动滚动展示，不会被截断。">
+                <SettingsRow
+                    title="显示宽度"
+                    description="较长的歌词会自动滚动展示；任务栏空白不足时会自动收窄。"
+                >
                     <AppSegmented
                         :model-value="widthValue"
                         :options="widthOptions"
+                        :disabled="!enabled || saving"
                         aria-label="任务栏歌词显示宽度"
                         @update:model-value="onWidth"
                     />
@@ -220,8 +225,8 @@ function onWidth(value: string) {
 
             <SettingsGroup label="说明" name="notes">
                 <SettingsRow
-                    title="Windows 11 任务栏悬浮层"
-                    description="歌词以透明悬浮层叠加在任务栏上，支持鼠标穿透，不会影响任务栏原有点击操作。"
+                    title="Windows 11 任务栏歌词"
+                    description="歌词贴合任务栏空白处显示，支持鼠标穿透，点击任务栏不会导致歌词消失或遮挡。"
                 >
                     <template #leading>
                         <span

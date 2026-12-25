@@ -34,6 +34,51 @@ fn get_platform() -> &'static str {
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(target_os = "windows")]
 const GPU_PREF_KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
+#[cfg(target_os = "windows")]
+const APP_USER_MODEL_ID: &str = "com.loaf.network.flozen";
+
+/// Windows 的 SMTC 媒体卡片与任务栏依赖进程 AppUserModelID 解析应用名称。
+/// 必须在创建任何窗口 / WebView2 之前调用，并补齐未安装场景下的显示名注册。
+#[cfg(target_os = "windows")]
+fn setup_windows_identity() {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+
+    let wide: Vec<u16> = APP_USER_MODEL_ID
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(PCWSTR(wide.as_ptr()));
+    }
+    register_app_user_model_id();
+}
+
+#[cfg(target_os = "windows")]
+fn register_app_user_model_id() {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ,
+    };
+
+    let subkey: Vec<u16> = format!("Software\\Classes\\AppUserModelId\\{APP_USER_MODEL_ID}\0")
+        .encode_utf16()
+        .collect();
+    let display_name: Vec<u16> = "Flozen\0".encode_utf16().collect();
+    let mut key = HKEY::default();
+    unsafe {
+        let status = RegCreateKeyW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), &mut key);
+        if status == ERROR_SUCCESS {
+            let bytes = std::slice::from_raw_parts(
+                display_name.as_ptr() as *const u8,
+                display_name.len() * std::mem::size_of::<u16>(),
+            );
+            let _ = RegSetValueExW(key, w!("DisplayName"), None, REG_SZ, Some(bytes));
+            let _ = RegCloseKey(key);
+        }
+    }
+}
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
@@ -140,6 +185,9 @@ fn set_gpu_preference(mode: u32) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "windows")]
+    setup_windows_identity();
+
+    #[cfg(target_os = "windows")]
     apply_gpu_preference_env();
 
     let builder = tauri::Builder::default()
@@ -156,6 +204,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             desktop::setup(app)?;
+            #[cfg(desktop)]
+            taskbar_lyrics::setup_hook();
             #[cfg(desktop)]
             plugin_runtime::setup(app);
             #[cfg(mobile)]

@@ -19,23 +19,63 @@ pub fn sync_taskbar_lyrics(
     imp::sync(&app, visible, &position, width)
 }
 
+#[cfg(not(target_os = "windows"))]
+pub fn setup_hook() {}
+
+#[cfg(target_os = "windows")]
+pub fn setup_hook() {
+    imp::setup_hook();
+}
+
 #[cfg(target_os = "windows")]
 mod imp {
     use super::TaskbarLyricsSync;
-    use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+    use tauri::{AppHandle, Manager};
     use windows::{
-        core::{w, PCWSTR},
+        core::{w, BOOL, PCWSTR},
         Win32::{
-            Foundation::{HWND, ERROR_SUCCESS, RECT},
+            Foundation::{HWND, LPARAM, ERROR_SUCCESS, RECT},
+            Graphics::Gdi::{
+                GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+            },
             System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD},
-            UI::WindowsAndMessaging::{
-                FindWindowExW, FindWindowW, GetWindowRect, SetWindowPos, ShowWindow, HWND_TOPMOST,
-                SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+            UI::{
+                Accessibility::{SetWinEventHook, HWINEVENTHOOK},
+                WindowsAndMessaging::{
+                    EnumChildWindows, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindow,
+                    GetWindowRect, IsWindowVisible, SetWindowPos, ShowWindow, EVENT_OBJECT_REORDER,
+                    EVENT_SYSTEM_FOREGROUND, GW_HWNDPREV, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE,
+                    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+                    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+                },
             },
         },
     };
 
+    static LYRICS_HWND: AtomicIsize = AtomicIsize::new(0);
+    static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+    static HOOK_READY: AtomicBool = AtomicBool::new(false);
+
+    fn hwnd_from_raw(raw: isize) -> HWND {
+        HWND(raw as *mut core::ffi::c_void)
+    }
+
+    #[derive(Default)]
+    struct TaskbarAreas {
+        icon_left: Option<i32>,
+        icon_right: Option<i32>,
+        tray_left: Option<i32>,
+    }
+
+    #[derive(Clone, Copy)]
+    struct LyricsLayout {
+        x: i32,
+        width: i32,
+    }
+
     fn hide_window(window: &tauri::WebviewWindow) {
+        LYRICS_HWND.store(0, Ordering::Relaxed);
         if let Ok(hwnd) = window.hwnd() {
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
@@ -43,18 +83,87 @@ mod imp {
         }
     }
 
-    fn find_window_rect(class: PCWSTR, parent: Option<HWND>) -> Option<RECT> {
-        let hwnd = match parent {
-            Some(parent) => unsafe {
-                FindWindowExW(Some(parent), None, class, PCWSTR::null())
-                    .or_else(|_| FindWindowW(class, PCWSTR::null()))
+    fn is_window_above(lyrics: HWND, tray: HWND) -> bool {
+        let mut current = unsafe { GetWindow(tray, GW_HWNDPREV).ok() };
+        let mut guard = 0;
+        while let Some(hwnd) = current {
+            if hwnd == lyrics {
+                return true;
             }
-            .ok()?,
-            None => unsafe { FindWindowW(class, PCWSTR::null()).ok()? },
+            guard += 1;
+            if guard >= 512 {
+                break;
+            }
+            current = unsafe { GetWindow(hwnd, GW_HWNDPREV).ok() };
+        }
+        false
+    }
+
+    unsafe extern "system" fn on_win_event(
+        _hook: HWINEVENTHOOK,
+        event: u32,
+        _hwnd: HWND,
+        _id_object: i32,
+        _id_child: i32,
+        _event_thread: u32,
+        _event_time: u32,
+    ) {
+        if event != EVENT_SYSTEM_FOREGROUND && event != EVENT_OBJECT_REORDER {
+            return;
+        }
+        let lyrics_raw = LYRICS_HWND.load(Ordering::Relaxed);
+        let tray_raw = TRAY_HWND.load(Ordering::Relaxed);
+        if lyrics_raw == 0 || tray_raw == 0 {
+            return;
+        }
+        let lyrics = hwnd_from_raw(lyrics_raw);
+        let tray = hwnd_from_raw(tray_raw);
+        if foreground_covers_monitor(tray) {
+            let _ = ShowWindow(lyrics, SW_HIDE);
+            return;
+        }
+        if is_window_above(lyrics, tray) {
+            return;
+        }
+        // 任务栏被点击激活或自身重排到 topmost 顶端后，立即把歌词层抬回任务栏上方，
+        // 避免先被任务栏盖住再等轮询恢复导致的闪现。
+        let _ = unsafe {
+            SetWindowPos(
+                lyrics,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
         };
-        let mut rect = RECT::default();
-        unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
-        (rect.right > rect.left && rect.bottom > rect.top).then_some(rect)
+    }
+
+    pub fn setup_hook() {
+        if HOOK_READY.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        unsafe {
+            let _ = SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(on_win_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
+            let _ = SetWinEventHook(
+                EVENT_OBJECT_REORDER,
+                EVENT_OBJECT_REORDER,
+                None,
+                Some(on_win_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
+        }
     }
 
     fn taskbar_theme_light() -> bool {
@@ -72,6 +181,182 @@ mod imp {
             )
         };
         status == ERROR_SUCCESS && value != 0
+    }
+
+    unsafe extern "system" fn collect_taskbar_child(child: HWND, lparam: LPARAM) -> BOOL {
+        let areas = &mut *(lparam.0 as *mut TaskbarAreas);
+        let mut class_buf = [0u16; 64];
+        let len = unsafe { GetClassNameW(child, &mut class_buf) };
+        let class = String::from_utf16_lossy(
+            &class_buf[..len.clamp(0, class_buf.len() as i32) as usize],
+        );
+        // 已知任务栏部件即使当前被 XAML 合成层隐藏（例如 Start 子窗口）也保留其占位矩形，
+        // 避免把歌词放到开始按钮上方。
+        if !matches!(
+            class.as_str(),
+            "TrayNotifyWnd" | "Start" | "ReBarWindow32" | "MSTaskSwWClass" | "MSTaskListWClass"
+        ) {
+            return BOOL(1);
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(child, &mut rect) }.is_err()
+            || rect.right <= rect.left
+            || rect.bottom <= rect.top
+        {
+            return BOOL(1);
+        }
+        match class.as_str() {
+            "TrayNotifyWnd" => {
+                areas.tray_left = Some(rect.left);
+            }
+            _ => {
+                areas.icon_left = Some(areas.icon_left.map_or(rect.left, |v| v.min(rect.left)));
+                areas.icon_right =
+                    Some(areas.icon_right.map_or(rect.right, |v| v.max(rect.right)));
+            }
+        }
+        BOOL(1)
+    }
+
+    fn collect_taskbar_areas(tray: HWND) -> TaskbarAreas {
+        let mut areas = TaskbarAreas::default();
+        unsafe {
+            let _ = EnumChildWindows(
+                Some(tray),
+                Some(collect_taskbar_child),
+                LPARAM(&mut areas as *mut TaskbarAreas as isize),
+            );
+        }
+        areas
+    }
+
+    fn foreground_covers_monitor(tray: HWND) -> bool {
+        let fg = unsafe { GetForegroundWindow() };
+        if fg.0.is_null() || fg == tray {
+            return false;
+        }
+        let mut class_buf = [0u16; 64];
+        let len = unsafe { GetClassNameW(fg, &mut class_buf) };
+        let class = String::from_utf16_lossy(
+            &class_buf[..len.clamp(0, class_buf.len() as i32) as usize],
+        );
+        if matches!(
+            class.as_str(),
+            "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "Progman"
+                | "WorkerW"
+                | "Windows.UI.Core.CoreWindow"
+                | "XamlExplorerHostIslandWindow"
+        ) {
+            return false;
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(fg, &mut rect) }.is_err() {
+            return false;
+        }
+        let monitor = unsafe { MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST) };
+        if monitor.0.is_null() {
+            return false;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+            return false;
+        }
+        let mon = info.rcMonitor;
+        rect.left <= mon.left + 1
+            && rect.top <= mon.top + 1
+            && rect.right >= mon.right - 1
+            && rect.bottom >= mon.bottom - 1
+    }
+
+    fn compute_layout(
+        taskbar: &RECT,
+        areas: &TaskbarAreas,
+        scale: f64,
+        position: &str,
+        width: u32,
+    ) -> Option<LyricsLayout> {
+        let taskbar_width = taskbar.right - taskbar.left;
+        if taskbar_width <= 0 {
+            return None;
+        }
+        let margin = (8.0 * scale).round() as i32;
+        let min_segment = (120.0 * scale).round() as i32;
+        let content_left = taskbar.left + margin;
+        let content_right = areas.tray_left.unwrap_or(taskbar.right) - margin;
+        if content_right - content_left < min_segment {
+            return None;
+        }
+
+        let requested = ((width.clamp(200, 1200) as f64) * scale).round() as i32;
+        let has_icons = matches!((areas.icon_left, areas.icon_right), (Some(left), Some(right)) if right > left);
+
+        let (left_seg, right_seg) = if has_icons {
+            let icon_left = areas.icon_left.unwrap_or(content_right);
+            let icon_right = areas.icon_right.unwrap_or(content_left);
+            let left_end = (icon_left - margin).min(content_right);
+            let right_start = (icon_right + margin).max(content_left);
+            (
+                (left_end - content_left >= min_segment)
+                    .then_some((content_left, left_end)),
+                (content_right - right_start >= min_segment)
+                    .then_some((right_start, content_right)),
+            )
+        } else {
+            (
+                (content_right - content_left >= min_segment)
+                    .then_some((content_left, content_right)),
+                None,
+            )
+        };
+
+        // 避免覆盖开始按钮、应用图标与系统托盘：优先选择对应一侧的空白区域，空间不足时自动收窄。
+        let (seg_left, seg_right, align) = match position {
+            "left" => match (left_seg, right_seg) {
+                (Some(seg), _) => (seg.0, seg.1, "left"),
+                (None, Some(seg)) => (seg.0, seg.1, "left"),
+                (None, None) => return None,
+            },
+            "center" => {
+                let seg = match (left_seg, right_seg) {
+                    (Some(left), Some(right)) => {
+                        if right.1 - right.0 >= left.1 - left.0 {
+                            right
+                        } else {
+                            left
+                        }
+                    }
+                    (Some(left), None) => left,
+                    (None, Some(right)) => right,
+                    (None, None) => return None,
+                };
+                (seg.0, seg.1, "center")
+            }
+            _ => match (right_seg, left_seg) {
+                (Some(seg), _) => (seg.0, seg.1, "right"),
+                (None, Some(seg)) => (seg.0, seg.1, "right"),
+                (None, None) => return None,
+            },
+        };
+
+        let seg_width = seg_right - seg_left;
+        let target_width = requested.min(seg_width);
+        if target_width < (80.0 * scale).round() as i32 {
+            return None;
+        }
+        let x = match align {
+            "left" => seg_left,
+            "center" => seg_left + (seg_width - target_width) / 2,
+            _ => seg_right - target_width,
+        };
+        Some(LyricsLayout {
+            x: x.clamp(seg_left, seg_right - target_width),
+            width: target_width,
+        })
     }
 
     pub fn sync(
@@ -93,9 +378,9 @@ mod imp {
             });
         }
 
-        let taskbar = match find_window_rect(w!("Shell_TrayWnd"), None) {
-            Some(rect) => rect,
-            None => {
+        let tray = match unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) } {
+            Ok(tray) => tray,
+            Err(_) => {
                 hide_window(&window);
                 return Ok(TaskbarLyricsSync {
                     supported: true,
@@ -104,11 +389,10 @@ mod imp {
                 });
             }
         };
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let taskbar_width = taskbar.right - taskbar.left;
-        let taskbar_height = taskbar.bottom - taskbar.top;
-        // 自动隐藏时任务栏高度会收缩到几个像素，此时不显示歌词层。
-        if taskbar_height < (16.0 * scale).round() as i32 || taskbar_width <= 0 {
+        let mut taskbar = RECT::default();
+        if !unsafe { IsWindowVisible(tray) }.as_bool()
+            || unsafe { GetWindowRect(tray, &mut taskbar) }.is_err()
+        {
             hide_window(&window);
             return Ok(TaskbarLyricsSync {
                 supported: true,
@@ -117,65 +401,89 @@ mod imp {
             });
         }
 
-        let logical_width = width.clamp(200, 1200) as i32;
-        let mut target_width = ((logical_width as f64) * scale).round() as i32;
-        let max_width = ((taskbar_width as f64) * 0.7).round() as i32;
-        if target_width > max_width {
-            target_width = max_width.max(1);
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let taskbar_width = taskbar.right - taskbar.left;
+        let taskbar_height = taskbar.bottom - taskbar.top;
+        // 自动隐藏时任务栏高度会收缩到几个像素；全屏应用覆盖整个屏幕时同样隐藏歌词层。
+        if taskbar_height < (16.0 * scale).round() as i32
+            || taskbar_width <= 0
+            || foreground_covers_monitor(tray)
+        {
+            hide_window(&window);
+            return Ok(TaskbarLyricsSync {
+                supported: true,
+                shown: false,
+                theme_light,
+            });
         }
-        let target_height = taskbar_height;
-        let gap = (8.0 * scale).round() as i32;
 
-        let mut x = match position {
-            "left" => taskbar.left + (12.0 * scale).round() as i32,
-            "center" => taskbar.left + (taskbar_width - target_width) / 2,
-            _ => {
-                let anchor = find_window_rect(
-                    w!("TrayNotifyWnd"),
-                    find_hwnd(w!("Shell_TrayWnd")),
-                )
-                .map(|rect| rect.left)
-                .unwrap_or_else(|| taskbar.right - (220.0 * scale).round() as i32);
-                anchor - gap - target_width
+        let areas = collect_taskbar_areas(tray);
+        let Some(layout) = compute_layout(&taskbar, &areas, scale, position, width) else {
+            hide_window(&window);
+            return Ok(TaskbarLyricsSync {
+                supported: true,
+                shown: false,
+                theme_light,
+            });
+        };
+
+        let hwnd = match window.hwnd() {
+            Ok(hwnd) => hwnd,
+            Err(_) => {
+                hide_window(&window);
+                return Ok(TaskbarLyricsSync {
+                    supported: true,
+                    shown: false,
+                    theme_light,
+                });
             }
         };
-        let min_x = taskbar.left + (4.0 * scale).round() as i32;
-        let max_x = taskbar.right - target_width - (4.0 * scale).round() as i32;
-        if max_x >= min_x {
-            x = x.clamp(min_x, max_x);
-        }
+
+        // 事件钩子依赖最新窗口句柄；放在顶部显示前刷新，隐藏时由 hide_window 清空。
+        LYRICS_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        TRAY_HWND.store(tray.0 as isize, Ordering::Relaxed);
+
         let y = taskbar.top;
+        let target_height = taskbar_height;
+        let mut current = RECT::default();
+        let rect_ok = unsafe { GetWindowRect(hwnd, &mut current) }.is_ok();
+        let currently_visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
+        let geometry_changed = !rect_ok
+            || current.left != layout.x
+            || current.top != y
+            || current.right - current.left != layout.width
+            || current.bottom - current.top != target_height;
 
-        let _ = window.set_ignore_cursor_events(true);
-        let _ = window.set_focusable(false);
-        let _ = window.set_skip_taskbar(true);
-
-        match window.hwnd() {
-            Ok(hwnd) => unsafe {
+        if geometry_changed || !currently_visible {
+            let _ = window.set_ignore_cursor_events(true);
+            let _ = window.set_focusable(false);
+            let _ = window.set_skip_taskbar(true);
+            unsafe {
                 SetWindowPos(
                     hwnd,
                     Some(HWND_TOPMOST),
-                    x,
+                    layout.x,
                     y,
-                    target_width,
+                    layout.width,
                     target_height,
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 )
                 .map_err(|error| error.to_string())?;
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            },
-            Err(_) => {
-                window
-                    .set_position(PhysicalPosition::new(x, y))
-                    .map_err(|error| error.to_string())?;
-                window
-                    .set_size(PhysicalSize::new(target_width as u32, target_height as u32))
-                    .map_err(|error| error.to_string())?;
-                window
-                    .set_always_on_top(true)
-                    .map_err(|error| error.to_string())?;
-                let _ = window.show();
             }
+        } else if !is_window_above(hwnd, tray) {
+            // 事件钩子未覆盖到的场景下由轮询兜底，确保歌词层始终位于任务栏上方。
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                )
+            };
         }
 
         Ok(TaskbarLyricsSync {
@@ -183,10 +491,6 @@ mod imp {
             shown: true,
             theme_light,
         })
-    }
-
-    fn find_hwnd(class: PCWSTR) -> Option<HWND> {
-        unsafe { FindWindowW(class, PCWSTR::null()).ok() }
     }
 }
 

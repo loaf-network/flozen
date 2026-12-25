@@ -304,3 +304,14 @@ src-tauri/
 - **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`（含 `dist/lyrics.html`）、`cargo check --target-dir src-tauri/target/check-cargo`（需设置 `RC` 指向 Windows SDK rc.exe）通过；tauri dev 成功重建，运行中可见隐藏的 `taskbar-lyrics` 窗口与托盘图标。
 - **已知注意**：tauri dev 运行时旧 `target/debug` 下 `ncm-node.exe` 被占用，`cargo check` 请使用独立 `--target-dir`；Windows 任务栏歌词只支持主任务栏水平方向，自动隐藏任务栏时自动隐藏浮层；其他平台暂未实现。
 
+### 2026-12-26 五项界面与功能问题修复
+
+- **分段控件（图1）**：`AppSegmented.vue` 由 `flex` 改为 `inline-grid` + `repeat(n, minmax(0,1fr))` 等宽列，修复 auto 宽度下按钮因内容不等宽导致的高亮块错位/溢出；新增 `disabled` prop（设置页关闭时禁用位置/宽度切换）。UIA 实测「亮色/暗色/跟随系统」各 120px 等宽。
+- **加入歌单间距**：`AppListRow.vue` 增加 `shrink-0`，修复弹窗内行被 flex 压缩到 36px 的问题；`AddToPlaylistDialog.vue` 列表 `gap-3`、`max-h-72`。
+- **任务栏歌词点击消失/覆盖图标**：**弃用跨进程 owner hack**（`SetWindowLongPtrW(GWLP_HWNDPARENT, Shell_TrayWnd)` 会让窗口被 Windows 脱离 z-order 且之后 `SetWindowLongPtr` 返回错误 87）。改为 `taskbar_lyrics::setup_hook` 在 `lib.rs setup` 主线程注册 `SetWinEventHook(EVENT_SYSTEM_FOREGROUND / EVENT_OBJECT_REORDER)`，回调即时将歌词 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE)` 抬回任务栏上方（`is_window_above` 判断，`WINEVENT_SKIPOWNPROCESS` 防循环），1s 轮询兜底。
+- **任务栏歌词布局**：解析 `Start`/`ReBarWindow32`/`MSTaskSwWClass`/`TrayNotifyWnd` 占位矩形（`Start` 被 XAML 隐藏时也保留），只在空白区显示并自动收窄避开图标与托盘；全屏前台（排除 Shell/CoreWindow/XAML 浮层/桌面）或任务栏自动隐藏时隐藏；去除浅色歌词白阴影，更新设置页说明并支持点击穿透验证。
+- **Windows SMTC「未知应用」（图3/4）**：`lib.rs` 在创建任何窗口前调用 `SetCurrentProcessExplicitAppUserModelID("com.loaf.network.flozen")`，并写 `HKCU\Software\Classes\AppUserModelId\com.loaf.network.flozen\DisplayName = "Flozen"`（`RegCreateKeyW`）；`Cargo.toml` 增加 `Win32_Graphics_Gdi`、`Win32_UI_Shell`、`Win32_UI_Accessibility` feature。未安装的 dev 实例也可解析显示名。
+- **命令面板（图4）**：默认视图不再展示 15 条外观快捷项，只显示快速导航、最近播放（5 首）、播放控制、插件命令（最多 3 条）；输入关键词仍可按「主题/外观/暗色/玻璃」搜索并即时执行外观命令。项目改为 36px 单行紧凑样式（16px 无底图标 / 28px 封面 / 标题+内联副标题 / 缩小「当前」标记），保留 `data-cmd`、`data-cmd-index`、listbox/keyboard/aria 语义。
+- **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`、`cargo check`（隔离 target + `RC`）通过；UIA 实测 Appearance 分段等宽、CommandPalette 默认 18 项且无外观组、搜索「主题」可返回主题/强调色命令、任务栏歌词点击穿透与点击任务栏后 z-order 保持/瞬时恢复、不遮挡开始按钮。
+- **已知注意**：SMTC 媒体弹窗显示名依赖 Windows 对进程 AUMID + registry DisplayName 的解析；当前环境无有效播放故未触发 SMTC 会话做 OSD 截图验证；跨进程 owner 方案勿恢复。
+

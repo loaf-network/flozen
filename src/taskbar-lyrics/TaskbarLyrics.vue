@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
 
 .lyrics-root--light {
     color: rgb(24 24 27 / 0.92);
-    text-shadow: 0 1px 1px rgb(255 255 255 / 0.55);
+    text-shadow: none;
 }
 
 .lyrics-root--idle {

@@ -19,7 +19,7 @@ const emit = defineEmits<{ click: [] }>()
     <button
         type="button"
         :disabled="disabled"
-        class="group flex w-full items-center gap-3 rounded-sm px-3 text-left transition-colors duration-150 hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
+        class="group flex h-13 w-full shrink-0 items-center gap-3 rounded-sm px-3 text-left transition-colors duration-150 hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
         :class="compact ? 'h-9' : 'h-13'"
         @click="emit('click')"
     >

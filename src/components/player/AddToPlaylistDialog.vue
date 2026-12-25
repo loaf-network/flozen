@@ -83,7 +83,7 @@ async function createAndAdd() {
         side="center"
         :width="420"
     >
-        <div class="scroll-area flex max-h-64 flex-col gap-2 overflow-y-auto">
+        <div class="scroll-area flex max-h-72 flex-col gap-3 overflow-y-auto">
             <div v-if="loading" class="grid place-items-center py-10">
                 <AppSpinner :size="18" class="text-muted-foreground" />
             </div>

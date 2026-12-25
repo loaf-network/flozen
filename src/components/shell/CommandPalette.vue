@@ -352,7 +352,7 @@ const builtInDefs: BuiltInDef[] = [
 ]
 
 const items = computed<SearchSong[]>(() =>
-    query.value.trim() ? results.value : playHistory.slice(0, 6).map((entry) => entry.song),
+    query.value.trim() ? results.value : playHistory.slice(0, 5).map((entry) => entry.song),
 )
 
 const pluginCommands = computed<WebPluginCommand[]>(() => {
@@ -451,7 +451,7 @@ const sections = computed<PaletteSection[]>(() => {
             key: nav.id,
             kind: "nav" as const,
             title: nav.title,
-            subtitle: nav.description,
+            subtitle: "",
             icon: nav.icon,
             cmd: nav.id,
             active: nav.routeNames.includes(String(route.name)),
@@ -478,7 +478,7 @@ const sections = computed<PaletteSection[]>(() => {
             key: command.id,
             kind: "builtin" as const,
             title: command.title,
-            subtitle: command.description,
+            subtitle: "",
             icon: command.icon,
             swatch: command.swatch?.(),
             cmd: command.id,
@@ -521,17 +521,17 @@ const sections = computed<PaletteSection[]>(() => {
     if (keyword) {
         // 有查询时命令优先：输入「主题」「插件」等词时快速设置/导航不被歌曲结果压到折叠线下
         push("nav", "快速导航", navOptions)
-        push("appearance", "外观", appearanceOptions)
-        push("playback", "播放", playbackMatched)
+        push("appearance", "外观快捷", appearanceOptions)
+        push("playback", "播放控制", playbackMatched)
         push("plugins", "插件命令", pluginOptions)
         push("songs", "搜索结果", songOptions)
         push("search-all", "搜索", searchAllOptions)
     } else {
+        // 默认视图保持精简：外观快捷命令交给关键词触发，避免一打开就被设置项淹没
         push("nav", "快速导航", navOptions)
         push("songs", "最近播放", songOptions)
-        push("appearance", "外观", appearanceOptions)
-        push("playback", "播放", playbackMatched)
-        push("plugins", "插件命令", pluginOptions)
+        push("playback", "播放控制", playbackMatched)
+        push("plugins", "插件命令", pluginOptions.slice(0, 3))
     }
 
     return out
@@ -827,13 +827,13 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                                     <component
                                         v-else
                                         :is="option.icon"
-                                        :size="15"
+                                        :size="16"
                                         :stroke-width="1.7"
                                         aria-hidden="true"
                                     />
                                 </span>
 
-                                <span class="min-w-0 flex-1">
+                                <span class="cmdk-item-main">
                                     <span class="cmdk-item-title">{{ option.title }}</span>
                                     <span v-if="option.subtitle" class="cmdk-item-sub">
                                         {{ option.subtitle }}
@@ -920,26 +920,26 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 }
 
 .cmdk-list {
-    max-height: min(62vh, 520px);
+    max-height: min(60vh, 480px);
     overflow-y: auto;
     padding: 6px;
 }
 
 .cmdk-group + .cmdk-group {
-    margin-top: 4px;
+    margin-top: 2px;
 }
 
 .cmdk-label {
-    padding: 8px 10px 4px;
-    font-size: 12px;
+    padding: 8px 8px 4px;
+    font-size: 11px;
     font-weight: 500;
-    line-height: 18px;
+    line-height: 16px;
     letter-spacing: 0.02em;
     color: var(--fg-3);
 }
 
 .cmdk-group:first-child .cmdk-label {
-    padding-top: 6px;
+    padding-top: 4px;
 }
 
 .cmdk-item {
@@ -947,9 +947,9 @@ onBeforeUnmount(() => window.clearTimeout(timer))
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 44px;
-    padding: 6px 10px;
-    border-radius: 10px;
+    min-height: 36px;
+    padding: 4px 8px;
+    border-radius: 8px;
     text-align: left;
     color: var(--fg);
     transition:
@@ -967,39 +967,46 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 }
 
 .cmdk-cover {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     flex-shrink: 0;
-    border-radius: 8px;
+    border-radius: 7px;
 }
 
 .cmdk-glyph {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 24px;
+    height: 24px;
     flex-shrink: 0;
-    border-radius: 10px;
-    background: color-mix(in oklab, var(--fg) 7%, transparent);
     color: var(--fg-2);
 }
 
 .cmdk-swatch {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
     border-radius: 999px;
     box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 18%, transparent);
 }
 
+.cmdk-item-main {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: baseline;
+    gap: 8px;
+}
+
 .cmdk-item-title,
 .cmdk-item-sub {
-    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .cmdk-item-title {
+    flex-shrink: 0;
+    max-width: 100%;
     font-size: 13px;
     font-weight: 500;
     line-height: 18px;
@@ -1007,21 +1014,27 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 }
 
 .cmdk-item-sub {
+    min-width: 0;
+    flex: 1;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
+    color: var(--fg-3);
+}
+
+.cmdk-item.is-cursor .cmdk-item-sub {
     color: var(--fg-2);
 }
 
 .cmdk-current {
     display: inline-flex;
     align-items: center;
-    height: 20px;
+    height: 18px;
     flex-shrink: 0;
     padding: 0 6px;
-    border-radius: 6px;
+    border-radius: 5px;
     background: var(--accent-soft);
     color: var(--accent);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 500;
     line-height: 1;
 }
@@ -1031,7 +1044,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 }
 
 .cmdk-empty {
-    padding: 28px 12px;
+    padding: 24px 12px;
     text-align: center;
     font-size: 13px;
     line-height: 20px;

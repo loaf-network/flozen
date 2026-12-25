@@ -142,7 +142,7 @@ async function startCoordinator() {
     )
     layoutTimer = setInterval(() => {
         if (enabled) void syncLayout()
-    }, 2000)
+    }, 1000)
 }
 
 async function applyConfig(): Promise<boolean> {
