@@ -286,6 +286,15 @@ function onVolumeWheel(e: WheelEvent) {
     animation: now-playing-in var(--dur-4) var(--ease-spring) both;
 }
 
+/* 深色主题下使用更深的封面环境色，浅色主题保持淡化处理 */
+.dark .now-playing {
+    --dock-shadow:
+        0 24px 48px -20px oklch(0 0 0 / 0.55), 0 8px 18px -8px oklch(0 0 0 / 0.35),
+        0 1px 2px oklch(0 0 0 / 0.2);
+    --dock-ambient-filter: blur(28px) brightness(0.5) saturate(1.25);
+    --dock-ambient-veil: oklch(0 0 0 / 0.18);
+}
+
 /* 1px 内描边，让浮层在浅色页面上仍有轮廓 */
 .now-playing::after {
     position: absolute;
