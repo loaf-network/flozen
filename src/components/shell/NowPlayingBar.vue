@@ -267,8 +267,10 @@ function onVolumeWheel(e: WheelEvent) {
     --dock-fg-2: var(--media-fg-2);
     --dock-hover: var(--media-hover);
     --dock-shadow:
-        0 24px 48px -20px oklch(0 0 0 / 0.55), 0 8px 18px -8px oklch(0 0 0 / 0.35),
-        0 1px 2px oklch(0 0 0 / 0.2);
+        0 24px 48px -20px oklch(0.25 0.03 60 / 0.26), 0 8px 18px -8px oklch(0.25 0.03 60 / 0.16),
+        0 1px 2px oklch(0.25 0.03 60 / 0.1);
+    --dock-ambient-filter: blur(28px) brightness(0.78) saturate(1.1);
+    --dock-ambient-veil: oklch(1 0 0 / 0.14);
     position: absolute;
     right: 0;
     bottom: 14px;
@@ -284,7 +286,7 @@ function onVolumeWheel(e: WheelEvent) {
     animation: now-playing-in var(--dur-4) var(--ease-spring) both;
 }
 
-/* 1px 内描边，让深色浮层在浅色页面上仍有轮廓 */
+/* 1px 内描边，让浮层在浅色页面上仍有轮廓 */
 .now-playing::after {
     position: absolute;
     inset: 0;
@@ -297,7 +299,7 @@ function onVolumeWheel(e: WheelEvent) {
     pointer-events: none;
 }
 
-/* 与播放页一致：封面模糊压暗作为环境底色，再叠 18% 黑罩 */
+/* 封面模糊压暗作为环境底色，减少压暗并叠一层白纱，颜色更淡 */
 .now-ambient {
     position: absolute;
     inset: 0;
@@ -312,14 +314,14 @@ function onVolumeWheel(e: WheelEvent) {
     inset: -24px;
     background-position: center;
     background-size: 100% 100%;
-    filter: blur(28px) brightness(0.5) saturate(1.25);
+    filter: var(--dock-ambient-filter);
     transform: scale(1.12);
 }
 
 .now-ambient::after {
     position: absolute;
     inset: 0;
-    background: rgba(0, 0, 0, 0.18);
+    background: var(--dock-ambient-veil);
     content: "";
 }
 
