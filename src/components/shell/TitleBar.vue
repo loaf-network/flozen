@@ -79,6 +79,7 @@ function onTitlebarDblClick(event: MouseEvent) {
     >
         <div class="zone zone--left" data-tauri-drag-region>
             <button
+                v-if="!props.overlay"
                 type="button"
                 class="brand-mark"
                 aria-label="Flozen 首页"
@@ -88,7 +89,7 @@ function onTitlebarDblClick(event: MouseEvent) {
                 <span class="brand-logo" aria-hidden="true" />
             </button>
 
-            <span class="hairline" aria-hidden="true" />
+            <span v-if="!props.overlay" class="hairline" aria-hidden="true" />
 
             <div class="nav-group">
                 <button
@@ -102,6 +103,7 @@ function onTitlebarDblClick(event: MouseEvent) {
                     <ChevronLeft :size="15" />
                 </button>
                 <button
+                    v-if="!props.overlay"
                     type="button"
                     class="chrome-btn"
                     aria-label="前进"
@@ -113,7 +115,7 @@ function onTitlebarDblClick(event: MouseEvent) {
                 </button>
             </div>
 
-            <div class="crumb">
+            <div v-if="!props.overlay" class="crumb">
                 <span class="crumb-title">{{ title }}</span>
             </div>
         </div>

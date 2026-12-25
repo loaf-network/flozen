@@ -50,7 +50,6 @@ onBeforeUnmount(() => window.removeEventListener("flozen:open-queue", onOpenQueu
 
 const song = computed(() => player.currentSong)
 const cover = computed(() => (song.value ? `${song.value.al.picUrl}?param=120y120` : ""))
-const ambientCover = computed(() => (song.value ? `${song.value.al.picUrl}?param=400y400` : ""))
 const artists = computed(() => song.value?.ar.map((a) => a.name).join(" / ") ?? "")
 const duration = computed(() => player.duration)
 const displayTime = computed(() =>
@@ -61,6 +60,77 @@ const progress = computed(() =>
 )
 const progressText = computed(
     () => `${formatTime(displayTime.value)} / ${formatTime(duration.value)}`,
+)
+
+// ── 播放坞底色：从封面提取柔和色相，只做极淡染色 ──
+function toHsl(r: number, g: number, b: number): [number, number, number] {
+    const rr = r / 255
+    const gg = g / 255
+    const bb = b / 255
+    const max = Math.max(rr, gg, bb)
+    const min = Math.min(rr, gg, bb)
+    const l = (max + min) / 2
+    if (max === min) return [0, 0, l]
+    const d = max - min
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+    let h: number
+    if (max === rr) h = (gg - bb) / d + (gg < bb ? 6 : 0)
+    else if (max === gg) h = (bb - rr) / d + 2
+    else h = (rr - gg) / d + 4
+    return [h / 6, s, l]
+}
+
+const dockTint = ref("")
+
+watch(
+    () => song.value?.al.picUrl,
+    (url, _, onCleanup) => {
+        dockTint.value = ""
+        if (!url) return
+        const img = new Image()
+        img.crossOrigin = "anonymous"
+        img.onload = () => {
+            const canvas = document.createElement("canvas")
+            canvas.width = 12
+            canvas.height = 12
+            const ctx = canvas.getContext("2d")
+            if (!ctx) return
+            ctx.drawImage(img, 0, 0, 12, 12)
+            let data: Uint8ClampedArray
+            try {
+                data = ctx.getImageData(0, 0, 12, 12).data
+            } catch {
+                return
+            }
+            let x = 0
+            let y = 0
+            let weight = 0
+            let sat = 0
+            let count = 0
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i + 3] < 128) continue
+                const [h, s] = toHsl(data[i], data[i + 1], data[i + 2])
+                const w = s * s
+                if (w > 0) {
+                    const angle = h * Math.PI * 2
+                    x += Math.cos(angle) * w
+                    y += Math.sin(angle) * w
+                    weight += w
+                }
+                sat += s
+                count++
+            }
+            if (!weight || !count) return
+            const hue = (((Math.atan2(y, x) / (Math.PI * 2)) % 1) + 1) % 1
+            const saturation = Math.min(0.68, Math.max(0.05, (sat / count) * 1.9))
+            dockTint.value = `hsl(${Math.round(hue * 360)} ${Math.round(saturation * 100)}% 55%)`
+        }
+        img.src = `${url}?param=24y24`
+        onCleanup(() => {
+            img.onload = null
+        })
+    },
+    { immediate: true },
 )
 
 const playMode = computed(() => getPlayMode())
@@ -135,10 +205,12 @@ function onVolumeWheel(e: WheelEvent) {
 </script>
 
 <template>
-    <footer v-if="song" class="now-playing" aria-label="正在播放">
-        <div v-if="ambientCover" class="now-ambient" aria-hidden="true">
-            <div class="now-ambient-img" :style="{ backgroundImage: `url(${ambientCover})` }" />
-        </div>
+    <footer
+        v-if="song"
+        class="now-playing"
+        :style="{ '--dock-tint': dockTint || undefined }"
+        aria-label="正在播放"
+    >
         <div class="now-playing-inner">
             <button
                 type="button"
@@ -229,6 +301,7 @@ function onVolumeWheel(e: WheelEvent) {
                     <div class="now-volume-pop" role="group" aria-label="音量">
                         <PlayerSlider
                             :model-value="player.volume"
+                            class="now-volume-slider"
                             label="音量"
                             :value-text="`${Math.round(player.volume * 100)}%`"
                             :step="0.05"
@@ -263,14 +336,16 @@ function onVolumeWheel(e: WheelEvent) {
 
 <style scoped>
 .now-playing {
-    --dock-fg: var(--media-fg);
-    --dock-fg-2: var(--media-fg-2);
-    --dock-hover: var(--media-hover);
+    --dock-fg: var(--fg);
+    --dock-fg-2: var(--fg-2);
+    --dock-hover: var(--sep-strong);
+    --dock-rail: var(--sep-strong);
+    --dock-bg: color-mix(in oklab, var(--dock-tint, oklch(0.62 0.04 60)) 10%, oklch(1 0 0 / 0.88));
+    --dock-edge: oklch(0.2 0.01 60 / 0.08);
+    --dock-sheen: oklch(1 0 0 / 0.36);
     --dock-shadow:
-        0 24px 48px -20px oklch(0.25 0.03 60 / 0.26), 0 8px 18px -8px oklch(0.25 0.03 60 / 0.16),
-        0 1px 2px oklch(0.25 0.03 60 / 0.1);
-    --dock-ambient-filter: blur(28px) brightness(0.78) saturate(1.1);
-    --dock-ambient-veil: oklch(1 0 0 / 0.14);
+        0 18px 40px -22px oklch(0.25 0.03 60 / 0.24), 0 6px 16px -8px oklch(0.25 0.03 60 / 0.14),
+        0 1px 2px oklch(0.25 0.03 60 / 0.08);
     position: absolute;
     right: 0;
     bottom: 14px;
@@ -280,58 +355,43 @@ function onVolumeWheel(e: WheelEvent) {
     height: 72px;
     margin-inline: auto;
     border-radius: 20px;
-    background: var(--media-bg);
+    background: linear-gradient(180deg, var(--dock-sheen), transparent 46%), var(--dock-bg);
+    -webkit-backdrop-filter: blur(24px) saturate(1.25);
+    backdrop-filter: blur(24px) saturate(1.25);
     box-shadow: var(--dock-shadow);
     color: var(--dock-fg);
     animation: now-playing-in var(--dur-4) var(--ease-spring) both;
 }
 
-/* 深色主题下使用更深的封面环境色，浅色主题保持淡化处理 */
+/* 深色主题下使用更深的染色与白色前景 */
 .dark .now-playing {
+    --dock-fg: var(--media-fg);
+    --dock-fg-2: var(--media-fg-2);
+    --dock-hover: var(--media-hover);
+    --dock-rail: var(--media-rail);
+    --dock-bg: color-mix(
+        in oklab,
+        var(--dock-tint, oklch(0.55 0.04 60)) 24%,
+        oklch(0.13 0.004 60 / 0.9)
+    );
+    --dock-edge: oklch(1 0 0 / 0.1);
+    --dock-sheen: oklch(1 0 0 / 0.1);
     --dock-shadow:
         0 24px 48px -20px oklch(0 0 0 / 0.55), 0 8px 18px -8px oklch(0 0 0 / 0.35),
         0 1px 2px oklch(0 0 0 / 0.2);
-    --dock-ambient-filter: blur(28px) brightness(0.5) saturate(1.25);
-    --dock-ambient-veil: oklch(0 0 0 / 0.18);
 }
 
-/* 1px 内描边，让浮层在浅色页面上仍有轮廓 */
+/* 1px 内描边与顶部细高光，让浮层有干净的轮廓 */
 .now-playing::after {
     position: absolute;
     inset: 0;
     z-index: 1;
     border-radius: inherit;
     box-shadow:
-        inset 0 0 0 1px oklch(1 0 0 / 0.08),
-        inset 0 1px 0 oklch(1 0 0 / 0.14);
+        inset 0 0 0 1px var(--dock-edge),
+        inset 0 1px 0 var(--dock-sheen);
     content: "";
     pointer-events: none;
-}
-
-/* 封面模糊压暗作为环境底色，减少压暗并叠一层白纱，颜色更淡 */
-.now-ambient {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    overflow: hidden;
-    border-radius: inherit;
-    pointer-events: none;
-}
-
-.now-ambient-img {
-    position: absolute;
-    inset: -24px;
-    background-position: center;
-    background-size: 100% 100%;
-    filter: var(--dock-ambient-filter);
-    transform: scale(1.12);
-}
-
-.now-ambient::after {
-    position: absolute;
-    inset: 0;
-    background: var(--dock-ambient-veil);
-    content: "";
 }
 
 @keyframes now-playing-in {
@@ -477,8 +537,8 @@ function onVolumeWheel(e: WheelEvent) {
     height: 36px;
     margin: 0 4px;
     border-radius: 50%;
-    background: var(--media-fg);
-    color: var(--media-bg);
+    background: var(--dock-fg);
+    color: var(--bg);
     box-shadow: var(--shadow-1);
     transition:
         transform var(--dur-1) var(--ease-out),
@@ -486,8 +546,8 @@ function onVolumeWheel(e: WheelEvent) {
 }
 
 .now-play:hover:not(:disabled) {
-    background: var(--media-fg-2);
-    color: var(--media-bg);
+    background: var(--dock-fg-2);
+    color: var(--bg);
 }
 
 .now-play:active:not(:disabled) {
@@ -518,9 +578,12 @@ function onVolumeWheel(e: WheelEvent) {
     text-align: right;
 }
 
-.now-slider {
+.now-slider,
+.now-volume-slider {
     flex: 1;
     min-width: 0;
+    --media-fg: var(--dock-fg);
+    --media-rail: var(--dock-rail);
 }
 
 .now-slider :deep(.ps-rail) {
@@ -613,6 +676,22 @@ function onVolumeWheel(e: WheelEvent) {
     .now-playing-inner {
         grid-template-columns: minmax(0, 1fr) minmax(180px, 240px) auto;
     }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .now-playing,
+    .dark .now-playing {
+        --dock-bg: var(--surface);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}
+
+html[data-glass="off"] .now-playing,
+html[data-glass="off"] .dark .now-playing {
+    --dock-bg: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

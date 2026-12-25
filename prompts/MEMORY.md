@@ -178,7 +178,7 @@ src-tauri/
 - 以 `prompts/UI-STANDARD.md` 为准：44px 紧凑标题栏；240px 侧栏（收起 48px，<820px 自动收起）；页面 padding 20/24；`.t-display 28/34` 至 `.t-caption 10/13` 字阶。
 - 功能层少量液态玻璃：`backdrop-filter: blur(24px) saturate(1.4)`；内容层禁用；`prefers-reduced-transparency` 回退不透明。
 - 强调色 5 套（flozen/blue/violet/green/graphite），`src/lib/store.ts` 的 `ACCENTS` 提供亮/暗两套值。
-- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧**搜索胶囊**（`TitleBar.vue` 的 `.search-pill`：搜索图标 +「搜索歌曲或命令」+ `Ctrl K`/`⌘K`，宽 216 高 30 圆角 999，`<640px` 收成 30px 仅图标）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）。底部：非播放页在主内容列内**悬浮** 72px 播放坞（居中 `min(100% - 32px, 720px)`、圆角 20、`bottom: 14px`；封面模糊环境光随主题深浅切换：浅色 `brightness(0.78) saturate(1.1)` + 14% 白纱，深色 `brightness(0.5) saturate(1.25)` + 18% 黑罩；左 44px 封面/电平/歌名/歌手，中 喜欢-上一首-36px 主播放-下一首-播放模式 + 进度，右 音量 hover 弹出/播放队列/完整播放页）。
+- 标题栏：左侧品牌标 F + 前进/后退 + 页名；右侧**搜索胶囊**（`TitleBar.vue` 的 `.search-pill`：搜索图标 +「搜索歌曲或命令」+ `Ctrl K`/`⌘K`，宽 216 高 30 圆角 999，`<640px` 收成 30px 仅图标）/设置 + Windows 风格窗口控制（最小化/最大化/关闭）；播放页 overlay 下只保留返回按钮。底部：非播放页在主内容列内**悬浮** 72px 播放坞（居中 `min(100% - 32px, 720px)`、圆角 20、`bottom: 14px`；封面取色仅做淡染色：浅色 10% 色相 + 88% 白，深色 24% 色相 + 深色底；左 44px 封面/电平/歌名/歌手，中 喜欢-上一首-36px 主播放-下一首-播放模式 + 进度，右 音量 hover 弹出/播放队列/完整播放页）。
 - **命令面板（`CommandPalette.vue`，Ctrl K / 点击搜索胶囊）**：不只是歌曲搜索，含「快速导航」「外观」「播放」「插件命令」「搜索结果」；带关键词时命令分组排在歌曲前。快速导航：首页/搜索/歌单/设置/外观设置/插件/关于/正在播放（仅当前有歌），当前路由标「当前」。外观快捷设置：主题亮/暗/跟随系统、材质玻璃开/关、动效开/关、信息密度、5 套强调色（带色板）。播放：播放/暂停、上一首、下一首、打开播放队列。执行外观命令后**保持面板打开**并派发 `flozen:appearance-sync`（`Appearance.vue` 监听同步）；「打开播放队列」派发 `flozen:open-queue`（`NowPlayingBar.vue` / `PlayerControls.vue` 监听置 `queueOpen = true`）。
 - 动效仅 transform/opacity，时长 90/160/240/360ms；`data-motion="off"` 时全部瞬时。
 
@@ -284,3 +284,9 @@ src-tauri/
 - 用户反馈播放坞颜色太深、放在浅色背景上不好看。`NowPlayingBar.vue`：`.now-ambient-img` 滤镜 `brightness(0.5) saturate(1.25)` → `brightness(0.78) saturate(1.1)`；`.now-ambient::after` 18% 黑罩 → 14% 白纱；新增 `--dock-ambient-filter` / `--dock-ambient-veil` 变量；`--dock-shadow` 从纯黑重影改为 `oklch(0.25 0.03 60 / 0.26)` 等浅阴影。
 - 用户澄清要按主题深浅区分，不是全局淡化：浅色主题保持上述淡化值；`.dark .now-playing` 覆盖 `--dock-ambient-filter: blur(28px) brightness(0.5) saturate(1.25)`、`--dock-ambient-veil: oklch(0 0 0 / 0.18)`，并恢复深色 `--dock-shadow` 纯黑重影。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；真机浅色/暗色主题截图验证。
+
+### 2026-12-25 播放坞纯色染色与播放页顶栏精简
+
+- 用户最终否定模糊封面环境底（浅色仍发灰、丑），要求「浅色用很淡的颜色稍微染一下背景，深色可深一点，注意对比度和音量条」。`NowPlayingBar.vue` 删除 `.now-ambient` DOM/CSS；新增 `sampleDockTint()`（封面 12×12 canvas 取色，按饱和度平方加权平均色相，饱和度 `clamp(avgSat*1.9, .05, .68)`、亮度 55%，写入 `--dock-tint`）。`.now-playing` 底色 `linear-gradient(180deg, var(--dock-sheen), transparent 46%)` + `color-mix(in oklab, var(--dock-tint) 10%, oklch(1 0 0 / .88))` + `backdrop-filter: blur(24px) saturate(1.25)`；浅色文字用 `--fg`/`--fg-2`/`--sep-strong`，深色用 `--media-fg` 等。`.dark .now-playing` 底色 `24% --dock-tint + oklch(0.13 0.004 60 / .9)`，`--dock-sheen: oklch(1 0 0 / .1)`。`--dock-rail` 供进度条；音量 `PlayerSlider` 加 `now-volume-slider` 并共享 `--media-fg/--media-rail` 覆盖，修复空白音量条。`prefers-reduced-transparency` 与 `html[data-glass="off"]` 下回退 `--surface` 并关闭 backdrop。
+- 播放页顶栏：`TitleBar.vue` 在 `overlay`（player）时隐藏 `.brand-mark`、`.hairline`、前进按钮、`.crumb`，仅保留返回按钮。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；实机验证浅/暗主题播放坞、音量条、播放页顶栏。
