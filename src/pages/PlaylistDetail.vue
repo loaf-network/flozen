@@ -10,14 +10,18 @@ import {
     LogIn,
     MoreHorizontal,
     Play,
+    Plus,
     RefreshCw,
     Shuffle,
+    Trash2,
 } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import PageHeader from "@/components/kit/PageHeader.vue"
 import SectionHeader from "@/components/kit/SectionHeader.vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
+import AppInput from "@/components/kit/AppInput.vue"
+import AppSheet from "@/components/kit/AppSheet.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
 import AppSkeleton from "@/components/kit/AppSkeleton.vue"
@@ -37,7 +41,13 @@ import { musicService, NETEASE_PROVIDER_ID } from "@/lib/providers"
 import { getCachedDetail, getCachedList, setCachedDetail, setCachedList } from "@/lib/playlistCache"
 import { addToQueue, player, setQueue } from "@/lib/player"
 import { shuffleArray } from "@/lib/utils"
-import { getLikedIds, toggleLike } from "@/lib/ncmActions"
+import {
+    createPlaylist,
+    deletePlaylist,
+    getLikedIds,
+    removeSongFromPlaylist,
+    toggleLike,
+} from "@/lib/ncmActions"
 
 const route = useRoute()
 const router = useRouter()
@@ -60,6 +70,12 @@ const detailLoading = ref(!isList.value)
 const detailError = ref(false)
 const likedIds = ref<Set<number>>(new Set())
 const likeBusy = ref<number | null>(null)
+const showCreateSheet = ref(false)
+const newPlaylistName = ref("")
+const creatingPlaylist = ref(false)
+const showDeleteSheet = ref(false)
+const deletingPlaylist = ref(false)
+const removingId = ref<number | null>(null)
 
 // 请求序号：快速切换歌单时丢弃过期响应
 let detailSeq = 0
@@ -72,6 +88,11 @@ const trackCount = computed(() => Math.max(songs.value.length, playlist.value?.t
 const totalDuration = computed(() =>
     formatTotalDuration(songs.value.reduce((total, song) => total + (song.dt || 0), 0)),
 )
+const isOwnPlaylist = computed(() => {
+    const uid = profile.value?.userId
+    const creatorId = playlist.value?.creator?.userId
+    return Boolean(uid && creatorId && uid === creatorId)
+})
 
 const listDescription = computed(() => {
     if (!loggedIn.value) return "登录后同步你的网易云歌单"
@@ -84,6 +105,17 @@ const listDescription = computed(() => {
 const playlistMenuItems = computed(() => [
     { key: "queue", label: "全部加入播放队列", icon: ListPlus, disabled: !songs.value.length },
     { key: "refresh", label: "刷新歌单", icon: RefreshCw, disabled: detailLoading.value },
+    ...(isOwnPlaylist.value
+        ? [
+              {
+                  key: "delete",
+                  label: "删除歌单",
+                  icon: Trash2,
+                  danger: true,
+                  disabled: detailLoading.value || deletingPlaylist.value,
+              },
+          ]
+        : []),
 ])
 
 function playlistCover(p: PlaylistSimple | null, size: number) {
@@ -116,6 +148,76 @@ function ensureLogin() {
     if (loggedIn.value) return true
     toast.error("请先登录网易云账号。")
     return false
+}
+
+function openCreateSheet() {
+    if (!ensureLogin()) return
+    newPlaylistName.value = ""
+    showCreateSheet.value = true
+}
+
+async function submitCreatePlaylist() {
+    const name = newPlaylistName.value.trim()
+    if (!name || creatingPlaylist.value || !ensureLogin()) return
+    creatingPlaylist.value = true
+    try {
+        await createPlaylist(name)
+        showCreateSheet.value = false
+        newPlaylistName.value = ""
+        toast.success(`已创建歌单「${name}」。`)
+        await loadList(true)
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : ""
+        if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
+        else if (msg && msg !== "create-failed") toast.error(`创建失败：${msg}。`)
+        else toast.error("创建失败，请稍后重试。")
+    } finally {
+        creatingPlaylist.value = false
+    }
+}
+
+async function confirmDeletePlaylist() {
+    if (!playlist.value || deletingPlaylist.value) return
+    const target = playlist.value
+    deletingPlaylist.value = true
+    try {
+        await deletePlaylist(target.id)
+        showDeleteSheet.value = false
+        toast.success(`已删除歌单「${target.name}」。`)
+        await router.push("/app/playlists")
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : ""
+        if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
+        else if (msg && msg !== "delete-failed") toast.error(`删除失败：${msg}。`)
+        else toast.error("删除失败，请稍后重试。")
+    } finally {
+        deletingPlaylist.value = false
+    }
+}
+
+async function removeSongFromCurrentPlaylist(song: SearchSong) {
+    if (!playlist.value || !isOwnPlaylist.value || !ensureLogin()) return
+    if (removingId.value !== null) return
+    const pid = playlist.value.id
+    removingId.value = song.id
+    try {
+        await removeSongFromPlaylist(pid, song.id)
+        const index = songs.value.findIndex((item) => item.id === song.id)
+        if (index !== -1) songs.value.splice(index, 1)
+        if (playlist.value) {
+            const previous = playlist.value.trackCount
+            const nextCount = typeof previous === "number" ? previous - 1 : songs.value.length
+            playlist.value = { ...playlist.value, trackCount: Math.max(0, nextCount) }
+        }
+        toast.success("已从歌单中移除。")
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : ""
+        if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
+        else if (msg && msg !== "del-failed") toast.error(`移除失败：${msg}。`)
+        else toast.error("移除失败，请稍后重试。")
+    } finally {
+        removingId.value = null
+    }
 }
 
 async function loadList(force = false) {
@@ -268,6 +370,10 @@ function onSongMenu(key: string, song: SearchSong) {
         void onLike(song)
         return
     }
+    if (key === "remove") {
+        void removeSongFromCurrentPlaylist(song)
+        return
+    }
     if (!ensureLogin()) return
     if (key === "queue") {
         addToQueue(song)
@@ -292,6 +398,11 @@ function onSongMenu(key: string, song: SearchSong) {
 function onPlaylistMenu(key: string) {
     if (key === "refresh") {
         void loadDetail(detailId.value, true)
+        return
+    }
+    if (key === "delete") {
+        if (!ensureLogin() || !playlist.value || !isOwnPlaylist.value) return
+        showDeleteSheet.value = true
         return
     }
     if (key === "queue") {
@@ -353,6 +464,17 @@ onBeforeUnmount(() => {
         <template v-if="isList">
             <PageHeader eyebrow="资料库" title="歌单" :description="listDescription">
                 <template #actions>
+                    <AppButton
+                        v-if="loggedIn && ncmAvailable"
+                        variant="primary"
+                        size="sm"
+                        @click="openCreateSheet"
+                    >
+                        <template #icon>
+                            <Plus :size="14" />
+                        </template>
+                        新建歌单
+                    </AppButton>
                     <AppTooltip v-if="loggedIn" content="刷新歌单" side="bottom">
                         <AppIconButton
                             label="刷新歌单"
@@ -659,6 +781,7 @@ onBeforeUnmount(() => {
                             :song="song"
                             :index="index"
                             :liked="likedIds.has(song.id)"
+                            :removable="isOwnPlaylist"
                             show-album
                             @play="onPlay"
                             @like="onLike"
@@ -678,6 +801,61 @@ onBeforeUnmount(() => {
                 </section>
             </template>
         </template>
+
+        <AppSheet
+            v-model="showCreateSheet"
+            title="新建歌单"
+            description="创建后会立即出现在你的歌单列表。"
+            side="center"
+            :width="360"
+        >
+            <AppInput
+                v-model="newPlaylistName"
+                placeholder="歌单名称"
+                aria-label="歌单名称"
+                clearable
+                @keyup.enter="submitCreatePlaylist"
+            />
+            <template #footer>
+                <AppButton variant="secondary" size="sm" @click="showCreateSheet = false">
+                    取消
+                </AppButton>
+                <AppButton
+                    variant="primary"
+                    size="sm"
+                    :loading="creatingPlaylist"
+                    :disabled="!newPlaylistName.trim()"
+                    @click="submitCreatePlaylist"
+                >
+                    创建
+                </AppButton>
+            </template>
+        </AppSheet>
+
+        <AppSheet
+            v-model="showDeleteSheet"
+            title="删除歌单"
+            :description="playlist ? `确定删除歌单「${playlist.name}」吗？此操作不可撤销。` : ''"
+            side="center"
+            :width="360"
+        >
+            <p class="t-callout text-muted-foreground">
+                歌单中的歌曲不会从音乐平台删除，但歌单本身会被永久移除。
+            </p>
+            <template #footer>
+                <AppButton variant="secondary" size="sm" @click="showDeleteSheet = false">
+                    取消
+                </AppButton>
+                <AppButton
+                    variant="danger"
+                    size="sm"
+                    :loading="deletingPlaylist"
+                    @click="confirmDeletePlaylist"
+                >
+                    删除
+                </AppButton>
+            </template>
+        </AppSheet>
     </div>
 </template>
 

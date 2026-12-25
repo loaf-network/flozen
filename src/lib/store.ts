@@ -40,6 +40,7 @@ const DEFAULTS = {
     defaultProviderId: "",
     realIP: "",
     fluidBg: true,
+    searchHistory: [] as string[],
 }
 
 type Config = typeof DEFAULTS

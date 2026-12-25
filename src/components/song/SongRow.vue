@@ -14,8 +14,9 @@ const props = withDefaults(
         liked?: boolean
         showAlbum?: boolean
         showCover?: boolean
+        removable?: boolean
     }>(),
-    { index: undefined, liked: false, showAlbum: true, showCover: true },
+    { index: undefined, liked: false, showAlbum: true, showCover: true, removable: false },
 )
 
 const emit = defineEmits<{
@@ -28,11 +29,15 @@ const active = computed(() => player.currentSong?.id === props.song.id)
 const artists = computed(() => props.song.ar.map((a) => a.name).join(" / ") || "未知歌手")
 const cover = computed(() => `${props.song.al.picUrl}?param=120y120`)
 
-const menuItems = computed(() => [
-    { key: "next", label: "下一首播放" },
-    { key: "queue", label: "加入播放队列" },
-    { key: "like", label: props.liked ? "取消喜欢" : "喜欢" },
-])
+const menuItems = computed(() => {
+    const items = [
+        { key: "next", label: "下一首播放" },
+        { key: "queue", label: "加入播放队列" },
+    ]
+    if (props.removable) items.push({ key: "remove", label: "从歌单中移除" })
+    items.push({ key: "like", label: props.liked ? "取消喜欢" : "喜欢" })
+    return items
+})
 
 const rowRoot = ref<HTMLElement>()
 const playButton = ref<HTMLButtonElement>()

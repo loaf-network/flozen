@@ -12,7 +12,7 @@ let searchSeq = 0
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { CloudOff, LayoutGrid, List, RotateCw, Search, SearchX } from "@lucide/vue"
+import { CloudOff, History, LayoutGrid, List, RotateCw, Search, SearchX, X } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import { ncmSearchSuggest, type SearchSong } from "@/lib/api"
 import {
@@ -24,7 +24,14 @@ import {
 import { loadConfig, saveConfig } from "@/lib/store"
 import { addToQueue, moveQueueItem, play, player } from "@/lib/player"
 import { isSongLiked, toggleLike } from "@/lib/ncmActions"
-import { searchState } from "@/lib/searchState"
+import {
+    clearSearchHistory,
+    loadSearchHistory,
+    recordSearchHistory,
+    removeSearchHistory,
+    searchHistory,
+    searchState,
+} from "@/lib/searchState"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppCard from "@/components/kit/AppCard.vue"
 import AppCover from "@/components/kit/AppCover.vue"
@@ -258,6 +265,7 @@ async function doSearch(keyword: string) {
     const seq = ++searchSeq
     ++suggestSeq
     clearTimeout(debounceTimer)
+    recordSearchHistory(q)
     pageCache.keyword = q
     searchState.query = q
     searchState.searched = true
@@ -503,6 +511,7 @@ watch(
 
 onMounted(() => {
     void loadProviders()
+    void loadSearchHistory()
     scroller = (rootEl.value?.closest(".app-main") as HTMLElement | null) ?? null
     scroller?.addEventListener("scroll", onScrollTrack, { passive: true })
     window.addEventListener("keydown", onGlobalKey)
@@ -661,6 +670,46 @@ onBeforeUnmount(() => {
             class="section ranking-section mt-6 max-w-7xl"
             data-section="discover"
         >
+            <div
+                v-if="searchHistory.length"
+                class="search-history-block"
+                data-section="search-history"
+            >
+                <SectionHeader title="最近搜索">
+                    <template #trailing>
+                        <AppButton variant="plain" size="sm" @click="clearSearchHistory">
+                            清空
+                        </AppButton>
+                    </template>
+                </SectionHeader>
+                <div class="search-history-list" role="list" aria-label="最近搜索">
+                    <div
+                        v-for="keyword in searchHistory"
+                        :key="keyword"
+                        class="search-history-item"
+                        role="listitem"
+                    >
+                        <button
+                            type="button"
+                            class="search-history-chip"
+                            :aria-label="`搜索 ${keyword}`"
+                            @click="searchRankedKeyword(keyword)"
+                        >
+                            <History :size="13" class="shrink-0 text-subtle" aria-hidden="true" />
+                            <span class="truncate">{{ keyword }}</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="search-history-remove"
+                            :aria-label="`移除搜索记录 ${keyword}`"
+                            @click="removeSearchHistory(keyword)"
+                        >
+                            <X :size="12" aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <template v-if="showRankings">
                 <SectionHeader title="排行榜">
                     <template #trailing>
@@ -891,6 +940,72 @@ onBeforeUnmount(() => {
 .pop-enter-from,
 .pop-leave-to {
     opacity: 0;
+}
+
+.search-history-block {
+    margin-bottom: 20px;
+}
+
+.search-history-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.search-history-item {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    border: 1px solid var(--sep);
+    border-radius: 999px;
+    background: var(--surface);
+    transition:
+        border-color var(--dur-1) var(--ease-out),
+        background-color var(--dur-1) var(--ease-out);
+}
+
+.search-history-item:hover {
+    border-color: var(--sep-strong);
+    background: var(--surface-hover);
+}
+
+.search-history-chip {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 220px;
+    height: 28px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px 0 10px;
+    border-radius: 999px;
+    color: var(--fg-2);
+    font-size: 12px;
+    text-align: left;
+}
+
+.search-history-chip:hover {
+    color: var(--fg);
+}
+
+.search-history-remove {
+    display: grid;
+    width: 24px;
+    height: 28px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 999px;
+    color: var(--fg-3);
+    transition: color var(--dur-1) var(--ease-out);
+}
+
+.search-history-remove:hover {
+    color: var(--fg);
+}
+
+.search-history-chip:focus-visible,
+.search-history-remove:focus-visible {
+    outline-offset: -2px;
 }
 
 @media (max-width: 719px) {
