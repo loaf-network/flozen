@@ -17,6 +17,10 @@ import {
     Heart,
     Crown,
     Check,
+    Captions,
+    Minus,
+    Plus,
+    RotateCcw,
 } from "@lucide/vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppButton from "@/components/kit/AppButton.vue"
@@ -33,6 +37,7 @@ import {
     prev,
     setVolume,
     setQuality,
+    setLyricOffset,
     cyclePlayMode,
     getPlayMode,
     PLAY_MODE_LABEL,
@@ -53,6 +58,7 @@ onBeforeUnmount(() => window.removeEventListener("flozen:open-queue", onOpenQueu
 
 const qualityOpen = ref(false)
 const playlistOpen = ref(false)
+const lyricSheetOpen = ref(false)
 const vipLevel = ref<VipLevel>("none")
 const liked = ref(false)
 const likePending = ref(false)
@@ -142,6 +148,21 @@ function pickQuality(value: QualityOption["value"]) {
     setQuality(value)
     qualityOpen.value = false
     toast.success(`已切换至${opt.label}音质。`)
+}
+
+// ── 歌词偏移（仅当前歌曲） ──
+const lyricOffsetText = computed(() => {
+    const value = player.lyricOffset
+    if (Math.abs(value) < 0.05) return "未校准（0.0 秒）"
+    return `${value > 0 ? "+" : ""}${value.toFixed(1)} 秒 · ${value > 0 ? "歌词延后" : "歌词提前"}`
+})
+
+function adjustLyricOffset(delta: number) {
+    void setLyricOffset(player.lyricOffset + delta)
+}
+
+function resetLyricOffset() {
+    void setLyricOffset(0)
 }
 </script>
 
@@ -239,6 +260,18 @@ function pickQuality(value: QualityOption["value"]) {
             </div>
 
             <div class="flex items-center gap-1">
+                <AppTooltip content="歌词偏移">
+                    <AppIconButton
+                        label="歌词偏移"
+                        :disabled="!player.currentSong"
+                        :active="Math.abs(player.lyricOffset) >= 0.05"
+                        class="media-button"
+                        @click="lyricSheetOpen = true"
+                    >
+                        <Captions :size="17" />
+                    </AppIconButton>
+                </AppTooltip>
+
                 <AppTooltip content="加入歌单">
                     <AppIconButton
                         label="加入歌单"
@@ -267,6 +300,67 @@ function pickQuality(value: QualityOption["value"]) {
 
         <PlayQueuePanel v-model:open="queueOpen" />
         <AddToPlaylistDialog v-model:open="playlistOpen" :song="player.currentSong" />
+
+        <AppSheet
+            v-model="lyricSheetOpen"
+            title="歌词偏移"
+            :description="
+                player.currentSong
+                    ? `调整「${player.currentSong.name}」的歌词显示时间，仅对此歌曲生效`
+                    : '调整当前歌曲的歌词显示时间'
+            "
+            side="center"
+            :width="380"
+        >
+            <div class="flex flex-col gap-3">
+                <div class="rounded-md border border-border bg-muted/50 px-3 py-3 text-center">
+                    <p class="t-title3 tabular-nums text-foreground" aria-live="polite">
+                        {{ lyricOffsetText }}
+                    </p>
+                    <p class="t-callout mt-1 text-muted-foreground">
+                        歌词比人声慢时点「提前」，歌词比人声快时点「延后」。
+                    </p>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <AppButton
+                        variant="secondary"
+                        size="md"
+                        :disabled="!player.currentSong"
+                        @click="adjustLyricOffset(-0.5)"
+                    >
+                        <template #icon>
+                            <Minus :size="14" />
+                        </template>
+                        提前 0.5s
+                    </AppButton>
+                    <AppButton
+                        variant="ghost"
+                        size="md"
+                        :disabled="!player.currentSong || Math.abs(player.lyricOffset) < 0.05"
+                        @click="resetLyricOffset"
+                    >
+                        <template #icon>
+                            <RotateCcw :size="13" />
+                        </template>
+                        重置
+                    </AppButton>
+                    <AppButton
+                        variant="secondary"
+                        size="md"
+                        :disabled="!player.currentSong"
+                        @click="adjustLyricOffset(0.5)"
+                    >
+                        <template #icon>
+                            <Plus :size="14" />
+                        </template>
+                        延后 0.5s
+                    </AppButton>
+                </div>
+                <p class="t-callout text-muted-foreground">
+                    偏移范围 -15 秒至 +15 秒，校准值保存在本机并自动按歌曲记忆。
+                </p>
+            </div>
+        </AppSheet>
 
         <AppSheet
             v-model="qualityOpen"

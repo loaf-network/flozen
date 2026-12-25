@@ -40,7 +40,9 @@ const DEFAULTS = {
     defaultProviderId: "",
     realIP: "",
     fluidBg: true,
+    closeToTray: true,
     searchHistory: [] as string[],
+    lyricOffsets: {} as Record<string, number>,
 }
 
 type Config = typeof DEFAULTS

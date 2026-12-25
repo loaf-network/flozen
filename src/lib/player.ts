@@ -4,7 +4,8 @@ import router from "@/router"
 import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
 import { musicService, NETEASE_PROVIDER_ID, type Track } from "./providers"
 import { parseLyrics, getCurrentLine, type LyricLine } from "./lyrics"
-import { loadConfig, ncmSession } from "./store"
+import { getCachedLyrics, setCachedLyrics } from "./lyricsCache"
+import { loadConfig, ncmSession, saveConfig } from "./store"
 import { getVipLevel, type VipLevel } from "./ncmActions"
 import { initMedia, updateMedia, clearMedia } from "./smtc"
 import { emitPlayerEvent } from "./plugins/events"
@@ -64,6 +65,8 @@ export interface PlayerState {
     shuffle: boolean
     lyrics: LyricLine[]
     currentLyricIndex: number
+    /** 当前歌曲的歌词时间偏移（秒），正数表示歌词延后显示 */
+    lyricOffset: number
     loading: boolean
 }
 
@@ -82,6 +85,7 @@ export const player = reactive<PlayerState>({
     shuffle: false,
     lyrics: [],
     currentLyricIndex: -1,
+    lyricOffset: 0,
     loading: false,
 })
 
@@ -437,6 +441,59 @@ function popPreviousIndex(): number {
     return -1
 }
 
+// ── 歌词偏移持久化（按歌曲键保存在本地配置） ──
+const LYRIC_OFFSET_LIMIT = 15
+let lyricOffsets: Record<string, number> | null = null
+
+async function ensureLyricOffsets(): Promise<Record<string, number>> {
+    if (lyricOffsets) return lyricOffsets
+    try {
+        const config = await loadConfig()
+        const raw = config.lyricOffsets
+        const next: Record<string, number> = {}
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+            for (const [key, value] of Object.entries(raw)) {
+                if (typeof value === "number" && Number.isFinite(value)) next[key] = value
+            }
+        }
+        lyricOffsets = next
+    } catch {
+        lyricOffsets = {}
+    }
+    return lyricOffsets
+}
+
+async function loadLyricOffsetFor(song: SearchSong) {
+    const key = songKey(song)
+    const offsets = await ensureLyricOffsets()
+    if (player.currentSong && songKey(player.currentSong) === key) {
+        const value = offsets[key]
+        player.lyricOffset = typeof value === "number" ? value : 0
+        syncLyricIndex(true)
+    }
+}
+
+/** 调整当前歌曲的歌词时间偏移：正数延后、负数提前，范围 ±15 秒。 */
+export async function setLyricOffset(offset: number) {
+    const song = player.currentSong
+    if (!song || !Number.isFinite(offset)) return
+    const rounded =
+        Math.round(Math.min(LYRIC_OFFSET_LIMIT, Math.max(-LYRIC_OFFSET_LIMIT, offset)) * 10) / 10
+    player.lyricOffset = rounded
+    syncLyricIndex(true)
+    const key = songKey(song)
+    await ensureLyricOffsets()
+    const next = { ...(lyricOffsets ?? {}) }
+    if (Math.abs(rounded) < 0.05) delete next[key]
+    else next[key] = rounded
+    lyricOffsets = next
+    try {
+        await saveConfig("lyricOffsets", next)
+    } catch {
+        // 保存失败时仍保留本次会话内的校准值
+    }
+}
+
 let plannedNextIndex = -1
 let plannedNextKey = ""
 let preloadPrepared = false
@@ -506,18 +563,27 @@ async function preloadNext() {
         return
     const prefQuality = player.quality
     preloadingId = song.id
+    const cacheKey = songKey(song)
+    const cachedLyrics = getCachedLyrics(cacheKey)
     try {
         const [urlRes, lyricRes] = await Promise.all([
             fetchSongUrl(song),
-            musicService.lyric(songTrack(song)),
+            cachedLyrics
+                ? Promise.resolve(null)
+                : musicService.lyric(songTrack(song)).catch(() => null),
         ])
         if (preloadingId !== song.id || player.quality !== prefQuality) return
+        const lyrics =
+            cachedLyrics ?? (lyricRes ? parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric) : [])
+        if (!cachedLyrics && lyricRes && (lyricRes.lrc || lyricRes.tlyric)) {
+            setCachedLyrics(cacheKey, lyrics)
+        }
         const url = urlRes.url
         if (url) {
             preloaded = {
                 songId: song.id,
                 url,
-                lyrics: parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric),
+                lyrics,
                 prefQuality,
                 quality: urlRes.quality,
             }
@@ -660,7 +726,8 @@ function clampTime(seconds: number, duration = player.duration) {
 }
 
 function syncLyricIndex(force = false) {
-    const { lyrics, currentLyricIndex: index, currentTime: time } = player
+    const { lyrics, currentLyricIndex: index, currentTime, lyricOffset } = player
+    const time = currentTime + lyricOffset
     if (
         force ||
         time < (lyrics[index]?.time ?? -Infinity) ||
@@ -846,7 +913,9 @@ function activateTrack(
     resumeTime = 0
     pendingSeek = player.currentTime > 0 ? player.currentTime : null
     player.lyrics = lyrics
+    player.lyricOffset = 0
     syncLyricIndex(true)
+    void loadLyricOffsetFor(song)
     lastProgressUpdate = -Infinity
     lastTimeSave = lastMediaSync = lastSubmitTime = nowMs()
     currentSessionId = generateSessionId()
@@ -892,10 +961,21 @@ async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
             rollbackCurrentSong()
             return
         }
-        activateTrack(song, url, quality, seekTo)
-        const lyricRes = await musicService.lyric(songTrack(song))
+        const cacheKey = songKey(song)
+        const cachedLyrics = getCachedLyrics(cacheKey)
+        activateTrack(song, url, quality, seekTo, cachedLyrics ?? [])
+        if (cachedLyrics) return
+        // 歌词请求失败不影响正在播放的音频，只保留无歌词状态。
+        const lyricRes = await musicService.lyric(songTrack(song)).catch(() => null)
         if (seq !== loadSeq) return
-        player.lyrics = parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric)
+        if (!lyricRes) {
+            player.lyrics = []
+            syncLyricIndex(true)
+            return
+        }
+        const lyrics = parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric)
+        if (lyricRes.lrc || lyricRes.tlyric) setCachedLyrics(cacheKey, lyrics)
+        player.lyrics = lyrics
         syncLyricIndex(true)
     } catch {
         if (seq === loadSeq) {

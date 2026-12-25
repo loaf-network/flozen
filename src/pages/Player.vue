@@ -84,7 +84,7 @@ function onClickLine(time: number) {
     returnTimer = null
     userScrolling.value = false
     const previous = currentIdx.value
-    seek(time)
+    seek(Math.max(0, time - player.lyricOffset))
     if (currentIdx.value === previous) autoScroll()
 }
 

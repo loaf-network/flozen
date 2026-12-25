@@ -8,7 +8,9 @@ import {
     LayoutGrid,
     Maximize,
     Minus,
+    Monitor,
     Plus,
+    Power,
     TriangleAlert,
 } from "@lucide/vue"
 import { toast } from "vue-sonner"
@@ -19,10 +21,13 @@ import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppInput from "@/components/kit/AppInput.vue"
 import AppMenu from "@/components/kit/AppMenu.vue"
 import AppSheet from "@/components/kit/AppSheet.vue"
+import AppSwitch from "@/components/kit/AppSwitch.vue"
 import AppTag from "@/components/kit/AppTag.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
 import SettingsGroup from "@/components/settings/SettingsGroup.vue"
 import SettingsRow from "@/components/settings/SettingsRow.vue"
+import { loadConfig, saveConfig } from "@/lib/store"
+import { getAutostartEnabled, setAutostartEnabled, syncCloseToTray } from "@/lib/desktop"
 
 const router = useRouter()
 
@@ -36,6 +41,11 @@ const loading = ref(true)
 const errorMessage = ref("")
 const applying = ref(false)
 const showSizeSheet = ref(false)
+const desktopLoaded = ref(false)
+const closeToTray = ref(true)
+const closeToTrayBusy = ref(false)
+const autostart = ref(false)
+const autostartBusy = ref(false)
 
 const presets = [
     { label: "640 × 480", w: 640, h: 480 },
@@ -56,7 +66,56 @@ const currentSize = computed(() => `${width.value} × ${height.value}`)
 
 onMounted(() => {
     getCurrentSize()
+    void loadDesktopSettings()
 })
+
+async function loadDesktopSettings() {
+    desktopLoaded.value = false
+    try {
+        const config = await loadConfig()
+        closeToTray.value = config.closeToTray
+    } catch {
+        // 读取失败时保持默认值
+    }
+    try {
+        autostart.value = await getAutostartEnabled()
+    } catch {
+        autostart.value = false
+    } finally {
+        desktopLoaded.value = true
+    }
+}
+
+async function onToggleCloseToTray(value: boolean) {
+    if (closeToTrayBusy.value) return
+    closeToTrayBusy.value = true
+    const previous = closeToTray.value
+    closeToTray.value = value
+    try {
+        await saveConfig("closeToTray", value)
+        await syncCloseToTray(value)
+        toast.success(value ? "已开启关闭到系统托盘。" : "已关闭关闭到托盘，关闭窗口将退出应用。")
+    } catch {
+        closeToTray.value = previous
+        toast.error("保存托盘设置失败，请稍后重试。")
+    } finally {
+        closeToTrayBusy.value = false
+    }
+}
+
+async function onToggleAutostart(value: boolean) {
+    if (autostartBusy.value) return
+    autostartBusy.value = true
+    try {
+        await setAutostartEnabled(value)
+        autostart.value = value
+        toast.success(value ? "已开启开机自动启动。" : "已关闭开机自动启动。")
+    } catch {
+        toast.error("设置开机自启失败，请稍后重试。")
+    } finally {
+        autostartBusy.value = false
+    }
+}
 
 async function getCurrentSize() {
     loading.value = true
@@ -158,13 +217,14 @@ function back() {
             <div class="min-w-0">
                 <h1 class="t-title1 text-foreground">工具箱</h1>
                 <p class="mt-0.5 text-[12px] leading-4 text-muted-foreground">
-                    窗口尺寸调整与常用分辨率预设
+                    窗口尺寸、系统托盘、开机自启与常用分辨率预设
                 </p>
             </div>
         </header>
 
         <template v-if="loading">
             <SettingsGroup label="窗口" loading :rows="2" />
+            <SettingsGroup label="系统" loading :rows="2" />
         </template>
 
         <AppCard v-else-if="errorMessage" :padded="false">
@@ -211,6 +271,42 @@ function back() {
                             </AppButton>
                         </template>
                     </AppMenu>
+                </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup label="系统" name="system">
+                <SettingsRow
+                    title="关闭时最小化到系统托盘"
+                    description="关闭窗口后继续在后台播放，可从托盘图标恢复窗口或退出应用。"
+                >
+                    <template #leading>
+                        <span
+                            class="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"
+                        >
+                            <Monitor :size="15" />
+                        </span>
+                    </template>
+                    <AppSwitch
+                        :model-value="closeToTray"
+                        :disabled="closeToTrayBusy || !desktopLoaded"
+                        label="关闭时最小化到系统托盘"
+                        @update:model-value="onToggleCloseToTray"
+                    />
+                </SettingsRow>
+                <SettingsRow title="开机自动启动" description="登录系统后自动启动 Flozen。">
+                    <template #leading>
+                        <span
+                            class="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"
+                        >
+                            <Power :size="15" />
+                        </span>
+                    </template>
+                    <AppSwitch
+                        :model-value="autostart"
+                        :disabled="autostartBusy || !desktopLoaded"
+                        label="开机自动启动"
+                        @update:model-value="onToggleAutostart"
+                    />
                 </SettingsRow>
             </SettingsGroup>
 

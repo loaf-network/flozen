@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute } from "vue-router"
+import { isTauri } from "@tauri-apps/api/core"
+import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { Toaster } from "vue-sonner"
 import TitleBar from "@/components/shell/TitleBar.vue"
 import CommandPalette from "@/components/shell/CommandPalette.vue"
-import { applyTheme, getThemeSync, loadAppearance, loadTheme, watchSystemTheme } from "@/lib/store"
+import {
+    applyTheme,
+    getThemeSync,
+    loadAppearance,
+    loadConfig,
+    loadTheme,
+    watchSystemTheme,
+} from "@/lib/store"
+import { next, prev, toggle } from "@/lib/player"
+import { syncCloseToTray } from "@/lib/desktop"
 import { applyCustomization, installCustomizeApi } from "@/lib/customize"
 import { webUiManager } from "@/lib/plugins"
 import "vue-sonner/style.css"
@@ -59,18 +70,37 @@ function onKeydown(e: KeyboardEvent) {
 applyTheme(getThemeSync())
 watchSystemTheme()
 
+let unlistenTray: UnlistenFn[] = []
+
 onMounted(async () => {
     window.addEventListener("keydown", onKeydown)
     try {
+        const config = await loadConfig()
         applyTheme(await loadTheme())
         applyCustomization(await loadAppearance())
+        void syncCloseToTray(config.closeToTray).catch(() => {})
     } catch {
         // 无 Tauri Store 的浏览器保留首帧外观及快捷键。
+    }
+    if (isTauri()) {
+        try {
+            unlistenTray = await Promise.all([
+                listen("flozen:tray-toggle", () => toggle()),
+                listen("flozen:tray-prev", () => prev()),
+                listen("flozen:tray-next", () => next()),
+            ])
+        } catch {
+            // 托盘事件不可用时忽略，不影响主界面
+        }
     }
     void webUiManager.refresh()
 })
 
-onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
+onBeforeUnmount(() => {
+    window.removeEventListener("keydown", onKeydown)
+    for (const stop of unlistenTray) stop()
+    unlistenTray = []
+})
 </script>
 
 <template>

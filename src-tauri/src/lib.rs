@@ -1,4 +1,6 @@
 #[cfg(desktop)]
+mod desktop;
+#[cfg(desktop)]
 mod plugin_runtime;
 #[cfg(mobile)]
 mod smtc_mobile;
@@ -142,11 +144,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build());
 
+    #[cfg(desktop)]
+    let builder = builder.manage(desktop::DesktopState::default());
+
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_media_session::init());
 
     builder
         .setup(|app| {
+            #[cfg(desktop)]
+            desktop::setup(app)?;
             #[cfg(desktop)]
             plugin_runtime::setup(app);
             #[cfg(mobile)]
@@ -175,6 +182,12 @@ pub fn run() {
             plugin_runtime::plugin_read_account_ui,
             #[cfg(desktop)]
             plugin_runtime::plugin_install,
+            #[cfg(desktop)]
+            desktop::set_close_to_tray,
+            #[cfg(desktop)]
+            desktop::get_autostart_enabled,
+            #[cfg(desktop)]
+            desktop::set_autostart_enabled,
             #[cfg(not(desktop))]
             ncm_request,
             #[cfg(target_os = "windows")]
