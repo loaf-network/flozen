@@ -4,7 +4,7 @@ import router from "@/router"
 import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
 import { musicService, NETEASE_PROVIDER_ID, type Track } from "./providers"
 import { parseLyrics, getCurrentLine, type LyricLine } from "./lyrics"
-import { loadConfig } from "./store"
+import { loadConfig, ncmSession } from "./store"
 import { getVipLevel, type VipLevel } from "./ncmActions"
 import { initMedia, updateMedia, clearMedia } from "./smtc"
 import { emitPlayerEvent } from "./plugins/events"
@@ -424,6 +424,17 @@ preloadAudio.preload = "auto"
 preloadAudio.muted = true
 // 与主播放器一致的 CORS 模式：命中同一份缓存，也避免预加载与正式播放模式不一致
 preloadAudio.crossOrigin = "anonymous"
+
+// 退出登录或切换账号后，清理音质降级缓存与下一首预加载结果，避免沿用旧账号权限。
+watch(
+    () => [ncmSession.cookie, ncmSession.profile?.userId] as const,
+    () => {
+        qualityFallbackCache.clear()
+        preloaded = null
+        invalidatePlan()
+    },
+    { flush: "sync" },
+)
 
 function invalidatePlan() {
     plannedNextIndex = -1

@@ -1,4 +1,6 @@
+import { watch } from "vue"
 import type { PlaylistSimple, SearchSong } from "./api"
+import { ncmSession } from "./store"
 
 const TTL = 10 * 60 * 1000
 
@@ -50,3 +52,23 @@ export function getCachedList(userId: number): PlaylistSimple[] | null {
 export function setCachedList(userId: number, list: PlaylistSimple[]) {
     listCache.set(userId, { data: list, ts: Date.now() })
 }
+
+export function invalidateDetail(id: number) {
+    detailCache.delete(id)
+}
+
+export function invalidateList(userId: number) {
+    listCache.delete(userId)
+}
+
+export function clearPlaylistCache() {
+    detailCache.clear()
+    listCache.clear()
+}
+
+// 退出登录或切换账号后立即丢弃上一个账号的歌单缓存。
+watch(
+    () => [ncmSession.cookie, ncmSession.profile?.userId] as const,
+    () => clearPlaylistCache(),
+    { flush: "sync" },
+)

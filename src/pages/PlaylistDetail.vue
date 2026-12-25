@@ -25,7 +25,6 @@ import AppCover from "@/components/kit/AppCover.vue"
 import AppMenu from "@/components/kit/AppMenu.vue"
 import SongRow from "@/components/song/SongRow.vue"
 import {
-    ncmLikelist,
     ncmPlaylistDetail,
     ncmPlaylistTracks,
     ncmUserPlaylist,
@@ -38,7 +37,7 @@ import { musicService, NETEASE_PROVIDER_ID } from "@/lib/providers"
 import { getCachedDetail, getCachedList, setCachedDetail, setCachedList } from "@/lib/playlistCache"
 import { addToQueue, player, setQueue } from "@/lib/player"
 import { shuffleArray } from "@/lib/utils"
-import { toggleLike } from "@/lib/ncmActions"
+import { getLikedIds, toggleLike } from "@/lib/ncmActions"
 
 const route = useRoute()
 const router = useRouter()
@@ -221,14 +220,7 @@ async function loadLiked() {
         return
     }
     try {
-        const config = await loadConfig()
-        const { ncmCookie, ncmProfile } = config
-        if (!ncmCookie || !ncmProfile) {
-            likedIds.value = new Set()
-            return
-        }
-        const res = await ncmLikelist(ncmProfile.userId, ncmCookie)
-        likedIds.value = new Set(res.ids ?? [])
+        likedIds.value = await getLikedIds()
     } catch {
         // 喜欢状态属于附加信息，失败时保持原状
     }
