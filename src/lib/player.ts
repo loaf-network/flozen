@@ -353,6 +353,8 @@ let lastTimeSave = 0
 // 最新实际切换的音源，避免把 A 正在播的时间计入仍在请求的 B。
 let lastPlayedSong: SearchSong | null = null
 let loadSeq = 0
+// 音频播放失败后自动重取音源的标记，避免同一首歌无限重试
+let audioRetryKey = ""
 
 // ── 听歌打卡 & 提交播放状态 ──
 // 提交播放状态的间隔（毫秒）
@@ -407,8 +409,36 @@ async function submitPlayState(song: SearchSong, progress: number) {
 
 // ── 下一首预加载 + 智能随机 ──
 const playedShuffleIds = new Set<number>()
+// 上一首历史：记录切歌前的曲目键，prev() 优先真实回退（兼容随机播放）
+const backStack: string[] = []
+const BACK_STACK_LIMIT = 100
+
+function songKey(song: SearchSong): string {
+    return `${song.providerId ?? NETEASE_PROVIDER_ID}:${song.providerTrackId ?? song.id}`
+}
+
+function pushBackStack(song: SearchSong | null) {
+    if (!song) return
+    const key = songKey(song)
+    if (backStack[backStack.length - 1] === key) return
+    backStack.push(key)
+    if (backStack.length > BACK_STACK_LIMIT) backStack.shift()
+}
+
+function popPreviousIndex(): number {
+    const currentKey = player.currentSong ? songKey(player.currentSong) : ""
+    while (backStack.length > 0) {
+        const key = backStack.pop()
+        if (key === undefined) break
+        if (key === currentKey) continue
+        const idx = player.queue.findIndex((song) => songKey(song) === key)
+        if (idx !== -1) return idx
+    }
+    return -1
+}
+
 let plannedNextIndex = -1
-let plannedNextId = -1
+let plannedNextKey = ""
 let preloadPrepared = false
 let preloaded: {
     songId: number
@@ -438,7 +468,7 @@ watch(
 
 function invalidatePlan() {
     plannedNextIndex = -1
-    plannedNextId = -1
+    plannedNextKey = ""
     preloadPrepared = false
 }
 
@@ -469,8 +499,8 @@ async function preloadNext() {
     if (player.queue.length === 0 || player.repeatMode === "one") return
     // 每个播放计划只做一次尾段预选，包含没有下一首的情况。
     plannedNextIndex = pickNextIndex()
-    plannedNextId = player.queue[plannedNextIndex]?.id ?? -1
     const song = player.queue[plannedNextIndex]
+    plannedNextKey = song ? songKey(song) : ""
     if (!song) return
     if (preloaded?.songId === song.id || preloadingId === song.id || preloadFailedId === song.id)
         return
@@ -506,7 +536,8 @@ async function preloadNext() {
 function hasSelectedSource() {
     return (
         lastPlayedSong !== null &&
-        lastPlayedSong.id === player.currentSong?.id &&
+        player.currentSong !== null &&
+        songKey(lastPlayedSong) === songKey(player.currentSong) &&
         Boolean(currentAudioSrc) &&
         audio.currentSrc === currentAudioSrc &&
         audio.readyState >= 1
@@ -515,7 +546,10 @@ function hasSelectedSource() {
 
 function selectedTime() {
     if (hasSelectedSource()) return pendingSeek ?? audio.currentTime
-    return !currentAudioSrc || lastPlayedSong?.id === player.currentSong?.id
+    return !currentAudioSrc ||
+        !lastPlayedSong ||
+        !player.currentSong ||
+        songKey(lastPlayedSong) === songKey(player.currentSong)
         ? player.currentTime
         : 0
 }
@@ -564,7 +598,8 @@ function scheduleSeekPersist() {
 }
 
 function recordHistory(song: SearchSong) {
-    const idx = playHistory.findIndex((e) => e.song.id === song.id)
+    const key = songKey(song)
+    const idx = playHistory.findIndex((e) => songKey(e.song) === key)
     if (idx !== -1) playHistory.splice(idx, 1)
     playHistory.unshift({ song, playedAt: Date.now() })
     if (playHistory.length > 100) playHistory.length = 100
@@ -662,7 +697,11 @@ audio.addEventListener("timeupdate", () => {
     if (now - lastSubmitTime >= SUBMIT_INTERVAL) {
         void submitPlayState(lastPlayedSong, Math.floor(position))
     }
-    if (!preloadPrepared && player.duration > 0 && player.duration - position < 20)
+    if (
+        !preloadPrepared &&
+        player.duration > 0 &&
+        (player.duration - position <= 30 || position >= 15)
+    )
         void preloadNext()
 })
 
@@ -751,15 +790,32 @@ audio.addEventListener("error", () => {
         audio.play().catch(() => {})
         return
     }
-    player.loading = false
     stopSpectrum()
+    const song = lastPlayedSong
+    if (
+        song &&
+        currentAudioSrc &&
+        failedSrc === currentAudioSrc &&
+        player.currentSong &&
+        songKey(player.currentSong) === songKey(song)
+    ) {
+        // 播放地址过期或瞬时网络错误：同一首歌只自动重取一次音源，避免死循环。
+        if (audioRetryKey !== songKey(song)) {
+            audioRetryKey = songKey(song)
+            void loadAndPlay(song, selectedTime(), true)
+            return
+        }
+        player.playing = false
+        toast.error("歌曲播放失败，请稍后重试。")
+    }
+    player.loading = false
 })
 
 function rollbackCurrentSong() {
     const prev = lastPlayedSong
     if (prev) {
         player.currentSong = prev
-        const idx = player.queue.findIndex((s) => s.id === prev.id)
+        const idx = player.queue.findIndex((s) => songKey(s) === songKey(prev))
         if (idx !== -1) player.queueIndex = idx
     } else {
         player.currentSong = null
@@ -805,7 +861,8 @@ function activateTrack(
     startScrobbleTimer(song)
 }
 
-async function loadAndPlay(song: SearchSong, seekTo = 0) {
+async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
+    if (!isRetry) audioRetryKey = ""
     const seq = ++loadSeq
     player.loading = true
     playedShuffleIds.add(song.id)
@@ -841,7 +898,10 @@ async function loadAndPlay(song: SearchSong, seekTo = 0) {
         player.lyrics = parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric)
         syncLyricIndex(true)
     } catch {
-        if (seq === loadSeq) rollbackCurrentSong()
+        if (seq === loadSeq) {
+            rollbackCurrentSong()
+            toast.error("播放失败，请稍后重试。")
+        }
     } finally {
         if (seq === loadSeq) player.loading = false
     }
@@ -883,8 +943,10 @@ export async function play(song?: SearchSong) {
     if (!(await checkLoginBeforePlay(song ?? player.currentSong ?? undefined))) return
 
     if (song) {
+        const prevSong = player.currentSong
+        if (prevSong && songKey(prevSong) !== songKey(song)) pushBackStack(prevSong)
         player.currentSong = song
-        const inQueue = player.queue.findIndex((s) => s.id === song.id)
+        const inQueue = player.queue.findIndex((s) => songKey(s) === songKey(song))
         if (inQueue === -1) {
             player.queue.push(song)
             player.queueIndex = player.queue.length - 1
@@ -915,14 +977,34 @@ export function toggle() {
     else play()
 }
 
+function restartCurrentTrack() {
+    const song = player.currentSong
+    if (!song) return
+    if (!hasSelectedSource() || !currentAudioSrc) {
+        loadAndPlay(song, 0)
+        return
+    }
+    pendingSeek = null
+    if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
+    seekSaveTimer = null
+    audio.currentTime = 0
+    player.currentTime = 0
+    syncLyricIndex(true)
+    syncMediaPosition(0, { duration: player.duration })
+    // 单曲循环直接从头重播同一音源，避免重复请求歌曲地址和歌词。
+    schedulePersist()
+    void audio.play().catch(() => {})
+}
+
 export function next() {
     if (player.queue.length === 0) return
     if (player.repeatMode === "one" && player.currentSong) {
-        loadAndPlay(player.currentSong)
+        restartCurrentTrack()
         return
     }
+    const plannedSong = plannedNextIndex >= 0 ? player.queue[plannedNextIndex] : undefined
     const idx =
-        plannedNextIndex !== -1 && player.queue[plannedNextIndex]?.id === plannedNextId
+        plannedNextIndex !== -1 && plannedSong && songKey(plannedSong) === plannedNextKey
             ? plannedNextIndex
             : pickNextIndex()
     if (idx === -1) {
@@ -932,6 +1014,8 @@ export function next() {
     player.queueIndex = idx
     const song = player.queue[idx]
     if (song) {
+        const prevSong = player.currentSong
+        if (prevSong && songKey(prevSong) !== songKey(song)) pushBackStack(prevSong)
         player.currentSong = song
         loadAndPlay(song)
     }
@@ -939,12 +1023,14 @@ export function next() {
 
 export function prev() {
     if (player.queue.length === 0) return
-    if (player.shuffle) {
-        player.queueIndex = Math.floor(Math.random() * player.queue.length)
-    } else {
-        player.queueIndex = (player.queueIndex - 1 + player.queue.length) % player.queue.length
+    let idx = popPreviousIndex()
+    if (idx === -1) {
+        idx = player.shuffle
+            ? Math.floor(Math.random() * player.queue.length)
+            : (player.queueIndex - 1 + player.queue.length) % player.queue.length
     }
-    const song = player.queue[player.queueIndex]
+    player.queueIndex = idx
+    const song = player.queue[idx]
     if (song) {
         player.currentSong = song
         loadAndPlay(song)
@@ -959,7 +1045,11 @@ export function seek(time: number) {
     } else if (hasSelectedSource()) {
         pendingSeek = null
         audio.currentTime = clampTime(position, audio.duration)
-    } else if (lastPlayedSong?.id === player.currentSong.id) {
+    } else if (
+        lastPlayedSong &&
+        player.currentSong &&
+        songKey(lastPlayedSong) === songKey(player.currentSong)
+    ) {
         pendingSeek = position
     } else {
         return // 新音源仍在请求时，不把目标位置写到上一首歌。
@@ -1040,8 +1130,11 @@ export function addToQueue(song: SearchSong) {
 
 export function playFromQueue(index: number) {
     if (index < 0 || index >= player.queue.length) return
+    const prevSong = player.currentSong
+    const nextSong = player.queue[index]
+    if (prevSong && songKey(prevSong) !== songKey(nextSong)) pushBackStack(prevSong)
     player.queueIndex = index
-    player.currentSong = player.queue[index]
+    player.currentSong = nextSong
     loadAndPlay(player.currentSong)
 }
 
@@ -1091,6 +1184,8 @@ export function clearQueue() {
     pendingSeek = null
     if (scrobbleTimer !== null) clearTimeout(scrobbleTimer)
     scrobbleTimer = null
+    backStack.length = 0
+    audioRetryKey = ""
     if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
     seekSaveTimer = null
     audio.pause()
@@ -1115,6 +1210,7 @@ export function setQueue(songs: SearchSong[], startIndex = 0) {
     // 反向改写调用方的数据（例如歌单缓存里的 songs），造成歌单顺序/内容被莫名破坏
     player.queue = [...songs]
     player.queueIndex = startIndex
+    backStack.length = 0
     playedShuffleIds.clear()
     invalidatePlan()
     if (songs.length > 0) {
