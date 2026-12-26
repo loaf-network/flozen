@@ -3,6 +3,7 @@ import { toast } from "vue-sonner"
 import type { PluginInfo } from "./types"
 import { listPlugins, readPluginUi } from "./manager"
 import { onPlayerEvent as subscribePlayerEvent, type PlayerEvent } from "./events"
+import { errorText } from "../utils"
 
 export interface WebPluginSettingsSection {
     key: string
@@ -85,7 +86,7 @@ class WebUiManager {
                 await this.load(plugin)
             } catch (error) {
                 this.disposePlugin(plugin.id)
-                errors[plugin.id] = error instanceof Error ? error.message : String(error)
+                errors[plugin.id] = errorText(error, "界面插件加载失败")
                 console.warn(`[Flozen] 界面插件 ${plugin.id} 加载失败`, error)
             }
         }

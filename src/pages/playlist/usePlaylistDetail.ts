@@ -15,7 +15,7 @@ import { coverUrl as buildCoverUrl } from "@/lib/covers"
 import { musicService, NETEASE_PROVIDER_ID, trackKey } from "@/lib/providers"
 import { getCachedDetail, getCachedList, setCachedDetail, setCachedList } from "@/lib/playlistCache"
 import { addToQueue, player, setQueue } from "@/lib/player"
-import { shuffleArray } from "@/lib/utils"
+import { errorText, shuffleArray } from "@/lib/utils"
 import {
     createPlaylist,
     deletePlaylist,
@@ -203,7 +203,7 @@ export function usePlaylistDetail() {
             toast.success(`已创建歌单「${name}」。`)
             await loadList(true)
         } catch (e) {
-            const msg = e instanceof Error ? e.message : ""
+            const msg = errorText(e, "")
             if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
             else if (msg && msg !== "create-failed") toast.error(`创建失败：${msg}。`)
             else toast.error("创建失败，请稍后重试。")
@@ -229,7 +229,7 @@ export function usePlaylistDetail() {
             toast.success(`已删除歌单「${target.name}」。`)
             await router.push("/app/playlists")
         } catch (e) {
-            const msg = e instanceof Error ? e.message : ""
+            const msg = errorText(e, "")
             if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
             else if (msg && msg !== "delete-failed") toast.error(`删除失败：${msg}。`)
             else toast.error("删除失败，请稍后重试。")
@@ -265,7 +265,7 @@ export function usePlaylistDetail() {
             }
             toast.success("已从歌单中移除。")
         } catch (e) {
-            const msg = e instanceof Error ? e.message : ""
+            const msg = errorText(e, "")
             if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
             else if (msg && msg !== "del-failed") toast.error(`移除失败：${msg}。`)
             else toast.error("移除失败，请稍后重试。")

@@ -38,3 +38,10 @@ export function shuffleArray<T>(arr: readonly T[]): T[] {
     }
     return result
 }
+
+/** 把未知异常统一成可展示文案；空值或无法识别时回退到 fallback。 */
+export function errorText(error: unknown, fallback: string): string {
+    if (error instanceof Error && error.message.trim()) return error.message
+    if (typeof error === "string" && error.trim()) return error
+    return fallback
+}

@@ -17,6 +17,7 @@ import { next, play, playHistory, playQueue, player, prev, toggle } from "@/lib/
 import { trackCover } from "@/lib/covers"
 import { trackKey } from "@/lib/providers"
 import { webUiManager, type WebPluginCommand } from "@/lib/plugins"
+import { errorText } from "@/lib/utils"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
 import CommandPaletteItem from "./CommandPaletteItem.vue"
 import {
@@ -415,7 +416,7 @@ async function runBuiltIn(command: BuiltInDef) {
     } catch (error) {
         syncState()
         notifyAppearance()
-        toast.error(`操作失败：${error instanceof Error ? error.message : String(error)}`)
+        toast.error(`操作失败：${errorText(error, "未知错误")}`)
     }
 }
 
@@ -424,7 +425,7 @@ async function runPluginCommand(command: WebPluginCommand) {
     try {
         await command.run()
     } catch (error) {
-        toast.error(`插件命令执行失败：${error instanceof Error ? error.message : String(error)}`)
+        toast.error(`插件命令执行失败：${errorText(error, "未知错误")}`)
     }
 }
 

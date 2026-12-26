@@ -8,6 +8,7 @@ import AppButton from "@/components/kit/AppButton.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppSegmented from "@/components/kit/AppSegmented.vue"
+import AppSheet from "@/components/kit/AppSheet.vue"
 import AppSkeleton from "@/components/kit/AppSkeleton.vue"
 import AppSwitch from "@/components/kit/AppSwitch.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
@@ -21,7 +22,7 @@ import {
     saveConfig,
     setAccent,
     setCustomCss,
-    setCustomJs,
+    saveCustomJs,
     setDensity,
     setGlass,
     setMotion,
@@ -60,6 +61,8 @@ const savedCss = ref("")
 const savedJs = ref("")
 const savingCss = ref(false)
 const savingJs = ref(false)
+const jsTrusted = ref(false)
+const showJsConfirm = ref(false)
 
 const isDark = ref(document.documentElement.classList.contains("dark"))
 
@@ -103,20 +106,37 @@ async function saveCss() {
     }
 }
 
-async function saveJs() {
+async function commitJs(value: string) {
     if (savingJs.value) return
-    const value = jsDraft.value
-    if (value === savedJs.value) return
     savingJs.value = true
+    const trusted = Boolean(value.trim())
     try {
-        await setCustomJs(value)
+        await saveCustomJs(value, trusted)
         savedJs.value = value
-        toast.success(value.trim() ? "自定义 JavaScript 已保存。" : "已清除自定义 JavaScript。")
+        jsTrusted.value = trusted
+        showJsConfirm.value = false
+        toast.success(trusted ? "自定义 JavaScript 已保存并启用。" : "已清除自定义 JavaScript。")
     } catch {
         toast.error("保存自定义 JavaScript 失败，请稍后重试。")
     } finally {
         savingJs.value = false
     }
+}
+
+function saveJs() {
+    if (savingJs.value) return
+    const value = jsDraft.value
+    const empty = !value.trim()
+    if (value === savedJs.value && (empty ? !jsTrusted.value : jsTrusted.value)) return
+    if (empty) {
+        void commitJs("")
+        return
+    }
+    showJsConfirm.value = true
+}
+
+function confirmJs() {
+    void commitJs(jsDraft.value)
 }
 
 function resetCss() {
@@ -134,7 +154,7 @@ function resetJs() {
         return
     }
     jsDraft.value = ""
-    void saveJs()
+    void commitJs("")
 }
 
 /** 焦点仍在当前区块内时（例如点击「应用」）不触发自动保存，避免重复写入 */
@@ -147,7 +167,7 @@ function onBlockFocusOut(event: FocusEvent) {
 function onJsBlockFocusOut(event: FocusEvent) {
     const next = event.relatedTarget
     if (next instanceof Node && (event.currentTarget as HTMLElement).contains(next)) return
-    void saveJs()
+    if (!jsDraft.value.trim() && (savedJs.value || jsTrusted.value)) void commitJs("")
 }
 
 /* —— 外观选项 —— */
@@ -235,6 +255,7 @@ async function load() {
         savedCss.value = appearance.customCss
         jsDraft.value = appearance.customJs
         savedJs.value = appearance.customJs
+        jsTrusted.value = appearance.customJsTrusted
     } catch {
         failed.value = true
         toast.error("读取外观设置失败，请稍后重试。")
@@ -472,6 +493,9 @@ onBeforeUnmount(() => {
                                     />
                                     <span>
                                         脚本以应用权限运行，可读取页面与本地配置；错误脚本可能导致界面异常，请只粘贴你信任的代码。
+                                        <template v-if="savedJs && !jsTrusted">
+                                            <br />已保存的脚本尚未确认信任，点击「应用」并确认后才会运行。
+                                        </template>
                                     </span>
                                 </p>
                             </div>
@@ -505,5 +529,26 @@ onBeforeUnmount(() => {
                 </AppCard>
             </section>
         </template>
+
+        <AppSheet
+            v-model="showJsConfirm"
+            title="信任并启用自定义 JavaScript？"
+            description="脚本将以应用权限运行，可读取页面、网络与本地配置，并可能影响界面或数据。"
+            side="center"
+            :width="400"
+        >
+            <pre
+                class="max-h-36 overflow-auto rounded-md border border-border bg-muted px-3 py-2 font-mono text-[11px] leading-4 break-all whitespace-pre-wrap text-muted-foreground"
+                >{{ jsDraft.trim().slice(0, 480)
+                }}{{ jsDraft.trim().length > 480 ? "…" : "" }}</pre>
+            <template #footer>
+                <AppButton variant="secondary" size="sm" @click="showJsConfirm = false">
+                    取消
+                </AppButton>
+                <AppButton variant="danger" size="sm" :loading="savingJs" @click="confirmJs">
+                    信任并启用
+                </AppButton>
+            </template>
+        </AppSheet>
     </div>
 </template>

@@ -39,6 +39,7 @@ const DEFAULTS = {
     sidebarCollapsed: false,
     customCss: "",
     customJs: "",
+    customJsTrusted: false,
     ncmCookie: "",
     ncmProfile: null as UserProfile | null,
     defaultProviderId: "",
@@ -258,6 +259,8 @@ export interface Appearance {
     customCss: string
     /** 用户自定义 JS，全局执行一次 */
     customJs: string
+    /** 用户已确认信任自定义 JS 后才执行 */
+    customJsTrusted: boolean
 }
 
 const APPEARANCE_CACHE_KEY = "flozen-appearance"
@@ -270,6 +273,7 @@ function readAppearanceCache(): Appearance {
         density: DEFAULTS.density,
         customCss: DEFAULTS.customCss,
         customJs: DEFAULTS.customJs,
+        customJsTrusted: DEFAULTS.customJsTrusted,
     }
     try {
         const raw = localStorage.getItem(APPEARANCE_CACHE_KEY)
@@ -282,6 +286,7 @@ function readAppearanceCache(): Appearance {
             density: parsed.density === "compact" ? "compact" : "comfortable",
             customCss: typeof parsed.customCss === "string" ? parsed.customCss : fallback.customCss,
             customJs: typeof parsed.customJs === "string" ? parsed.customJs : fallback.customJs,
+            customJsTrusted: parsed.customJsTrusted === true,
         }
     } catch {
         return fallback
@@ -327,6 +332,7 @@ export async function loadAppearance(): Promise<Appearance> {
         density: config.density,
         customCss: config.customCss,
         customJs: config.customJs,
+        customJsTrusted: config.customJsTrusted === true,
     }
     applyAppearance()
     writeAppearanceCache()
@@ -334,12 +340,22 @@ export async function loadAppearance(): Promise<Appearance> {
 }
 
 async function persistAppearance(patch: Partial<Appearance>) {
-    applyAppearance(patch)
+    const nextPatch = { ...patch }
+    if (
+        nextPatch.customJs !== undefined &&
+        !nextPatch.customJs.trim() &&
+        nextPatch.customJsTrusted === undefined
+    ) {
+        nextPatch.customJsTrusted = false
+    }
+    applyAppearance(nextPatch)
     writeAppearanceCache()
     // 自定义 CSS/JS 需要立即生效，不必等重启
-    if (patch.customCss !== undefined) applyCustomCss(appearance.customCss)
-    if (patch.customJs !== undefined) applyCustomJs(appearance.customJs)
-    const keys = Object.keys(patch) as (keyof Appearance)[]
+    if (nextPatch.customCss !== undefined) applyCustomCss(appearance.customCss)
+    if (nextPatch.customJs !== undefined || nextPatch.customJsTrusted !== undefined) {
+        applyCustomJs(appearance.customJs, appearance.customJsTrusted)
+    }
+    const keys = Object.keys(nextPatch) as (keyof Appearance)[]
     for (const key of keys) {
         if (key === "accent") await saveConfig("accent", appearance.accent)
         else if (key === "glass") await saveConfig("glass", appearance.glass)
@@ -347,6 +363,8 @@ async function persistAppearance(patch: Partial<Appearance>) {
         else if (key === "density") await saveConfig("density", appearance.density)
         else if (key === "customCss") await saveConfig("customCss", appearance.customCss)
         else if (key === "customJs") await saveConfig("customJs", appearance.customJs)
+        else if (key === "customJsTrusted")
+            await saveConfig("customJsTrusted", appearance.customJsTrusted)
     }
 }
 
@@ -355,4 +373,12 @@ export const setGlass = (glass: boolean) => persistAppearance({ glass })
 export const setMotion = (motion: boolean) => persistAppearance({ motion })
 export const setDensity = (density: Density) => persistAppearance({ density })
 export const setCustomCss = (customCss: string) => persistAppearance({ customCss })
-export const setCustomJs = (customJs: string) => persistAppearance({ customJs })
+export const setCustomJs = (customJs: string) =>
+    persistAppearance({
+        customJs,
+        customJsTrusted: customJs.trim() ? appearance.customJsTrusted : false,
+    })
+export const saveCustomJs = (customJs: string, trusted: boolean) =>
+    persistAppearance({ customJs, customJsTrusted: customJs.trim() ? trusted : false })
+export const setCustomJsTrusted = (customJsTrusted: boolean) =>
+    persistAppearance({ customJsTrusted })

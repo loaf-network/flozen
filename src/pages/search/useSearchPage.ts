@@ -11,6 +11,7 @@ import {
     type MusicProvider,
 } from "@/lib/providers"
 import { loadConfig, saveConfig } from "@/lib/store"
+import { errorText } from "@/lib/utils"
 import { addToQueue, moveQueueItem, play, player } from "@/lib/player"
 import { isSongLiked } from "@/lib/ncmActions"
 import { isNeteaseSong, toggleTrackLike } from "@/lib/libraryActions"
@@ -190,7 +191,7 @@ export function useSearchPage() {
             toast.success(nowLiked ? "已添加到喜欢的音乐" : "已取消喜欢")
         } catch (e) {
             applyLike(song.id, wasLiked)
-            const reason = e instanceof Error ? e.message : ""
+            const reason = errorText(e, "")
             toast.error(
                 reason === "not-logged-in" ? "请先登录网易云账号。" : "操作失败，请稍后重试。",
             )

@@ -19,10 +19,23 @@ const PUBLIC_READS = new Set([
     "/playlist/track/all",
 ])
 
+const LOCAL_TIMEOUT_MS = 20_000
+const REMOTE_TIMEOUT_MS = 15_000
+const RETRY_BASE_DELAY_MS = 350
+
 interface NcmReply {
     status: number
     body: unknown
     cookie?: string | string[]
+}
+
+export interface RequestOptions {
+    /** 外部取消信号；取消后本次请求会以「请求已取消」结束 */
+    signal?: AbortSignal
+    /** 单次尝试超时（毫秒），默认本地 20s、远程 15s */
+    timeoutMs?: number
+    /** 失败后的重试次数；默认仅公开只读请求重试 1 次 */
+    retries?: number
 }
 
 let cachedIP = ""
@@ -110,50 +123,196 @@ function unwrapBody<T>(body: unknown, cookie?: string | string[]): T {
     return body as T
 }
 
-async function postRemote<T>(path: string, params: Record<string, string>): Promise<T> {
+function sleep(ms: number) {
+    return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
+
+function createDeadline(timeoutMs: number, external?: AbortSignal) {
+    const controller = new AbortController()
+    let timedOut = false
+    let externallyAborted = false
+    const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort(new Error("timeout"))
+    }, timeoutMs)
+    const onExternalAbort = () => {
+        externallyAborted = true
+        controller.abort(external?.reason ?? new Error("aborted"))
+    }
+    if (external) {
+        if (external.aborted) onExternalAbort()
+        else external.addEventListener("abort", onExternalAbort, { once: true })
+    }
+    return {
+        signal: controller.signal,
+        timedOut: () => timedOut,
+        externallyAborted: () => externallyAborted,
+        cleanup() {
+            clearTimeout(timer)
+            external?.removeEventListener("abort", onExternalAbort)
+        },
+    }
+}
+
+function isRetryableStatus(status: number) {
+    return status === 408 || status === 429 || status === 502 || status === 503 || status === 504
+}
+
+function isRetryableError(error: unknown, timedOut: boolean) {
+    if (timedOut) return true
+    if (error instanceof TypeError) return true
+    if (error instanceof Error) {
+        return /HTTP (408|429|50[234])|超时/.test(error.message)
+    }
+    return false
+}
+
+function isSafePublicRead(path: string, params: Record<string, string>) {
+    return PUBLIC_READS.has(path) && !params.cookie
+}
+
+async function postRemote<T>(
+    path: string,
+    params: Record<string, string>,
+    options: RequestOptions = {},
+): Promise<T> {
     if (!REMOTE_BASE) throw new Error("没有配置远程网易云接口")
     if (!cachedIP) warmRealIP()
     const query = new URLSearchParams({ timestamp: String(Date.now()) })
     if (cachedIP) query.set("realIP", cachedIP)
     const url = `${REMOTE_BASE}/${path.replace(/^\/+/, "")}?${query}`
-    const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(params),
-        signal: AbortSignal.timeout(15_000),
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status} · ${path}`)
-    const raw = await response.json()
-    // 某些旧远程服务也会返回 {status, body, cookie} 包装。
-    if (
-        raw &&
-        typeof raw === "object" &&
-        "status" in raw &&
-        raw.body &&
-        typeof raw.body === "object"
-    ) {
-        return unwrapBody<T>(raw.body, raw.cookie)
+    const maxAttempts = 1 + Math.max(0, options.retries ?? 0)
+    let lastError: unknown
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const deadline = createDeadline(options.timeoutMs ?? REMOTE_TIMEOUT_MS, options.signal)
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams(params),
+                signal: deadline.signal,
+            })
+            if (!response.ok) {
+                const error = new Error(`HTTP ${response.status} · ${path}`)
+                if (attempt < maxAttempts - 1 && isRetryableStatus(response.status)) {
+                    await sleep(RETRY_BASE_DELAY_MS * (attempt + 1))
+                    continue
+                }
+                throw error
+            }
+            const raw = await response.json()
+            // 某些旧远程服务也会返回 {status, body, cookie} 包装。
+            if (
+                raw &&
+                typeof raw === "object" &&
+                "status" in raw &&
+                raw.body &&
+                typeof raw.body === "object"
+            ) {
+                return unwrapBody<T>(raw.body, raw.cookie)
+            }
+            return raw as T
+        } catch (error) {
+            if (deadline.externallyAborted() || options.signal?.aborted) {
+                throw Object.assign(new Error("请求已取消"), { cause: error })
+            }
+            const normalized = deadline.timedOut() ? new Error(`请求超时 · ${path}`) : error
+            lastError = normalized
+            if (attempt < maxAttempts - 1 && isRetryableError(normalized, deadline.timedOut())) {
+                await sleep(RETRY_BASE_DELAY_MS * (attempt + 1))
+                continue
+            }
+            throw normalized
+        } finally {
+            deadline.cleanup()
+        }
     }
-    return raw as T
+    throw lastError instanceof Error ? lastError : new Error(`请求失败 · ${path}`)
 }
 
-export async function post<T>(path: string, params: Record<string, string> = {}): Promise<T> {
-    if (!isTauri()) return postRemote<T>(path, params)
+function invokeWithTimeout<T>(
+    command: string,
+    args: Record<string, unknown>,
+    timeoutMs: number,
+    external?: AbortSignal,
+): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        let settled = false
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const finish = (callback: () => void) => {
+            if (settled) return
+            settled = true
+            if (timer !== null) clearTimeout(timer)
+            external?.removeEventListener("abort", onAbort)
+            callback()
+        }
+        function onAbort() {
+            finish(() => reject(Object.assign(new Error("aborted"), { code: "aborted" })))
+        }
+        if (external?.aborted) {
+            onAbort()
+            return
+        }
+        external?.addEventListener("abort", onAbort, { once: true })
+        timer = setTimeout(() => {
+            finish(() => reject(Object.assign(new Error("timeout"), { code: "timeout" })))
+        }, timeoutMs)
+        invoke<T>(command, args).then(
+            (value) => finish(() => resolve(value)),
+            (error) => finish(() => reject(error)),
+        )
+    })
+}
+
+function invokeErrorCode(error: unknown): unknown {
+    if (error && typeof error === "object" && "code" in error) {
+        return (error as { code?: unknown }).code
+    }
+    return error
+}
+
+export async function post<T>(
+    path: string,
+    params: Record<string, string> = {},
+    options: RequestOptions = {},
+): Promise<T> {
+    const safeRead = isSafePublicRead(path, params)
+    const retries = options.retries ?? (safeRead ? 1 : 0)
+    if (!isTauri()) return postRemote<T>(path, params, { ...options, retries })
 
     let result: NcmReply
     try {
-        result = await invoke<NcmReply>("ncm_request", { path, params })
+        result = await invokeWithTimeout<NcmReply>(
+            "ncm_request",
+            { path, params },
+            options.timeoutMs ?? LOCAL_TIMEOUT_MS,
+            options.signal,
+        )
     } catch (error) {
+        const code = invokeErrorCode(error)
+        if (options.signal?.aborted || code === "aborted") {
+            throw Object.assign(new Error("请求已取消"), { cause: error })
+        }
+        const timedOut = code === "timeout" || error === "timeout"
         if (
-            error === "remote_only" ||
-            ((error === "unavailable" || error === "interrupted") &&
+            code === "remote_only" ||
+            ((code === "unavailable" || code === "interrupted" || timedOut) &&
                 PUBLIC_READS.has(path) &&
                 !params.cookie)
         ) {
-            return postRemote<T>(path, params)
+            return postRemote<T>(path, params, {
+                ...options,
+                timeoutMs: options.timeoutMs ?? REMOTE_TIMEOUT_MS,
+                retries,
+            })
         }
         const message =
-            error === "busy" ? "本地网易云请求过多，请稍后重试" : `本地网易云请求失败 · ${path}`
+            code === "busy"
+                ? "本地网易云请求过多，请稍后重试"
+                : timedOut
+                  ? `本地网易云请求超时 · ${path}`
+                  : `本地网易云请求失败 · ${path}`
         throw Object.assign(new Error(message), { cause: error })
     }
 

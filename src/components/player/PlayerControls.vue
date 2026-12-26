@@ -177,11 +177,13 @@ const lyricOffsetText = computed(() => {
 })
 
 function adjustLyricOffset(delta: number) {
-    void setLyricOffset(player.lyricOffset + delta)
+    void setLyricOffset(player.lyricOffset + delta).catch(() =>
+        toast.error("保存歌词偏移失败，请稍后重试。"),
+    )
 }
 
 function resetLyricOffset() {
-    void setLyricOffset(0)
+    void setLyricOffset(0).catch(() => toast.error("保存歌词偏移失败，请稍后重试。"))
 }
 
 // ── 歌词显示偏好与手动匹配 ──

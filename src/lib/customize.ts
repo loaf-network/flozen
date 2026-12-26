@@ -14,6 +14,7 @@ let jsCleanup: (() => void) | undefined
 export interface Customization {
     customCss?: string
     customJs?: string
+    customJsTrusted?: boolean
 }
 
 export function applyCustomCss(css: string | undefined) {
@@ -33,7 +34,7 @@ export function applyCustomCss(css: string | undefined) {
     if (el.textContent !== code) el.textContent = code
 }
 
-export function applyCustomJs(js: string | undefined) {
+export function applyCustomJs(js: string | undefined, trusted = false) {
     if (jsCleanup) {
         try {
             jsCleanup()
@@ -45,6 +46,10 @@ export function applyCustomJs(js: string | undefined) {
 
     const code = (js ?? "").trim()
     if (!code) return
+    if (!trusted) {
+        console.warn("[Flozen] 自定义脚本尚未确认信任，已跳过执行")
+        return
+    }
 
     try {
         // 用 Function 而不是 eval：脚本拿到独立的作用域，同时仍可访问 window
@@ -60,16 +65,16 @@ export function applyCustomJs(js: string | undefined) {
 }
 
 /** 一次性套用两项自定义内容（启动时调用） */
-export function applyCustomization({ customCss, customJs }: Customization) {
+export function applyCustomization({ customCss, customJs, customJsTrusted }: Customization) {
     applyCustomCss(customCss)
-    applyCustomJs(customJs)
+    applyCustomJs(customJs, customJsTrusted === true)
 }
 
 /** 暴露给用户脚本的入口：window.flozen */
 export function installCustomizeApi() {
     window.flozen = {
         css: applyCustomCss,
-        js: applyCustomJs,
+        js: (js: string | undefined) => applyCustomJs(js, true),
         /** 当前页面路由（hash 形式），脚本可据此做按页定制 */
         route: () => location.hash.replace(/^#/, "") || "/",
     }

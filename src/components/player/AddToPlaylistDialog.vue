@@ -21,6 +21,7 @@ import {
     toLocalPlaylistSimple,
 } from "@/lib/localLibrary"
 import type { PlaylistSimple, SearchSong } from "@/lib/api"
+import { errorText } from "@/lib/utils"
 
 const props = defineProps<{ song: SearchSong | null }>()
 const open = defineModel<boolean>("open", { default: false })
@@ -106,7 +107,7 @@ async function addTo(playlist: PlaylistSimple) {
         toast.success("已添加到歌单。")
         open.value = false
     } catch (e) {
-        const msg = e instanceof Error ? e.message : ""
+        const msg = errorText(e, "")
         if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
         else if (msg && msg !== "add-failed") toast.error(`添加失败：${msg}。`)
         else toast.error("添加失败，请稍后重试。")
@@ -135,7 +136,7 @@ async function createAndAdd() {
         toast.success(`已创建歌单「${name}」并添加歌曲。`)
         open.value = false
     } catch (e) {
-        const msg = e instanceof Error ? e.message : ""
+        const msg = errorText(e, "")
         if (msg === "not-logged-in") toast.error("请先登录网易云账号。")
         else if (msg && msg !== "create-failed") toast.error(`创建失败：${msg}。`)
         else toast.error("创建失败，请稍后重试。")

@@ -4,6 +4,7 @@ import { Loader2, TriangleAlert } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import AppSheet from "@/components/kit/AppSheet.vue"
 import { callPlugin, readPluginAccountUi } from "@/lib/plugins"
+import { errorText } from "@/lib/utils"
 import type { PluginInfo } from "@/lib/plugins"
 import {
     clearPluginAccount,
@@ -110,7 +111,7 @@ async function mount() {
         if (typeof result === "function") dispose = result as () => void
     } catch (reason) {
         if (current === generation) {
-            error.value = reason instanceof Error ? reason.message : String(reason)
+            error.value = errorText(reason, "账号界面加载失败。")
         }
     } finally {
         if (current === generation) loading.value = false
