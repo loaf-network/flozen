@@ -382,3 +382,9 @@ src-tauri/
 ### 2026-12-27 设置入口改为今日听歌右侧小按钮
 
 - 用户澄清「这个设置」指侧边栏「设置」导航：展开态移除原通栏设置链接，在账号行最右（今日听歌胶囊之后）加齿轮 `AppIconButton`（`active` 跟随 `/app/settings` 路径，点击 `router.push('/app/settings')`）；收起态保留原图标链接（`v-if="props.collapsed"`）。
+
+### 2026-12-27 听歌统计激活态与歌曲播放次数
+
+- 听歌统计页：`AppSidebar.vue` 今日听歌胶囊在 `/app/settings/listening-stats` 时 `is-active`（`aria-current=page`）；该路由下侧栏与 `TitleBar.vue` 的设置齿轮 active 熄灭（`settingsNavActive`/`settingsActive`）。
+- `listeningStats.ts` 新增 `dailyPlays`（按日总次数）与 `trackPlays`（trackKey → name/artists/cover/count/lastPlayedAt）：`onPlayerEvent` 的 `song-change` → 首次 `play` 计一次（暂停恢复不重复），`getTrackPlayStats(20)` 按次数降序。`ListeningStats.vue` 顶部卡加「播放曲目 X 次」、新增「歌曲播放次数」列表（封面/歌名/歌手/次数）、最近 7 天加次数；清空同时清空。`flozen-listening-stats.json` 增 `plays`、`trackPlays` 键。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright 模拟 song-change → play 计次正常。

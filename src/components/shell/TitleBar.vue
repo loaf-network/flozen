@@ -53,6 +53,10 @@ function syncHistoryState() {
 watch(() => route.fullPath, syncHistoryState, { immediate: true })
 
 const title = computed(() => TITLES[String(route.name)] ?? "Flozen")
+const settingsActive = computed(() => {
+    const name = String(route.name)
+    return name.startsWith("settings") && name !== "settings-listening-stats"
+})
 
 async function minimize() {
     const { getCurrentWindow } = await import("@tauri-apps/api/window")
@@ -148,7 +152,7 @@ function onTitlebarDblClick(event: MouseEvent) {
                 label="设置"
                 size="sm"
                 class="tb-icon"
-                :active="String(route.name).startsWith('settings')"
+                :active="settingsActive"
                 @click="router.push('/app/settings')"
             >
                 <Settings :size="15" />

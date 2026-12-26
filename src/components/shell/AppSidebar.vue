@@ -73,6 +73,10 @@ const todayListeningLabel = computed(
 const showListeningTime = computed(
     () => listeningStatsSettings.enabled && listeningStatsSettings.sidebar,
 )
+const onListeningStats = computed(() => route.path === "/app/settings/listening-stats")
+const settingsNavActive = computed(
+    () => route.path.startsWith("/app/settings") && !onListeningStats.value,
+)
 
 async function load(force = false) {
     const revision = ++request
@@ -215,7 +219,7 @@ function openPlaylist(id: number) {
                 <RouterLink
                     to="/app/settings"
                     class="nav-item"
-                    :class="route.path.startsWith('/app/settings') && 'is-active'"
+                    :class="settingsNavActive && 'is-active'"
                     :aria-label="props.collapsed ? '设置' : undefined"
                 >
                     <Settings :size="16" class="shrink-0" aria-hidden="true" />
@@ -259,7 +263,9 @@ function openPlaylist(id: number) {
                         variant="ghost"
                         size="sm"
                         class="listening-pill"
+                        :class="onListeningStats && 'is-active'"
                         :aria-label="`${todayListeningLabel}，打开听歌统计`"
+                        :aria-current="onListeningStats ? 'page' : undefined"
                         @click="router.push('/app/settings/listening-stats')"
                     >
                         <template #icon>
@@ -274,7 +280,7 @@ function openPlaylist(id: number) {
                         label="设置"
                         size="sm"
                         class="settings-mini"
-                        :active="route.path.startsWith('/app/settings')"
+                        :active="settingsNavActive"
                         @click="router.push('/app/settings')"
                     >
                         <Settings :size="15" aria-hidden="true" />
@@ -525,6 +531,16 @@ function openPlaylist(id: number) {
 
 .listening-pill:hover {
     color: var(--fg);
+}
+
+.listening-pill.is-active,
+.listening-pill.is-active:hover {
+    background: var(--accent-soft);
+    color: var(--fg);
+}
+
+.listening-pill.is-active :deep(svg) {
+    color: var(--accent);
 }
 
 .account--collapsed {

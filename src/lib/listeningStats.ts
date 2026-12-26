@@ -2,18 +2,33 @@ import { reactive, watch } from "vue"
 import { isTauri } from "@tauri-apps/api/core"
 import { load } from "@tauri-apps/plugin-store"
 import { player } from "./player"
+import { onPlayerEvent, type PlayerEvent } from "./plugins/events"
+import { trackKey } from "./providers/identity"
 import { loadConfig } from "./store"
 
 export interface ListeningDaySummary {
     key: string
     label: string
     seconds: number
+    plays: number
 }
 
-/** 听歌时长按本地日期累计（秒）。数据只保存在本机。 */
+export interface TrackPlayStat {
+    key: string
+    name: string
+    artists: string
+    cover: string
+    providerId?: string
+    count: number
+    lastPlayedAt: number
+}
+
+/** 听歌时长（秒）与播放曲目次数按本地日期累计。数据只保存在本机。 */
 export const listeningStats = reactive({
     ready: false,
     daily: {} as Record<string, number>,
+    dailyPlays: {} as Record<string, number>,
+    trackPlays: {} as Record<string, TrackPlayStat>,
 })
 
 /** 设置页与侧栏共用的小开关，避免各处重复读配置。 */
@@ -30,6 +45,8 @@ let lastSaved = 0
 let dirty = false
 let flushing = false
 let storePromise: ReturnType<typeof load> | undefined
+let stopPlayerEvents: (() => void) | null = null
+let pendingTrack: PlayerEvent["song"] = null
 
 function getStatsStore() {
     return (storePromise ??= load("flozen-listening-stats.json", { autoSave: 0 }))
@@ -42,39 +59,66 @@ export function listeningDayKey(date = new Date()): string {
     return `${year}-${month}-${day}`
 }
 
-export function getTodayListeningSeconds(): number {
-    return Math.floor(listeningStats.daily[listeningDayKey()] ?? 0)
+function sumListeningValues(source: Record<string, number>, startKey?: string): number {
+    let total = 0
+    for (const [key, value] of Object.entries(source)) {
+        if (!startKey || key >= startKey) total += value
+    }
+    return Math.floor(total)
 }
 
-export function getWeekListeningSeconds(): number {
+function weekStartKey(): string {
     const now = new Date()
     const monday = new Date(
         now.getFullYear(),
         now.getMonth(),
         now.getDate() - ((now.getDay() + 6) % 7),
     )
-    const startKey = listeningDayKey(monday)
-    let total = 0
-    for (const [key, seconds] of Object.entries(listeningStats.daily)) {
-        if (key >= startKey) total += seconds
-    }
-    return Math.floor(total)
+    return listeningDayKey(monday)
+}
+
+function monthStartKey(): string {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`
+}
+
+export function getTodayListeningSeconds(): number {
+    return Math.floor(listeningStats.daily[listeningDayKey()] ?? 0)
+}
+
+export function getWeekListeningSeconds(): number {
+    return sumListeningValues(listeningStats.daily, weekStartKey())
 }
 
 export function getMonthListeningSeconds(): number {
-    const now = new Date()
-    const startKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`
-    let total = 0
-    for (const [key, seconds] of Object.entries(listeningStats.daily)) {
-        if (key >= startKey) total += seconds
-    }
-    return Math.floor(total)
+    return sumListeningValues(listeningStats.daily, monthStartKey())
 }
 
 export function getTotalListeningSeconds(): number {
-    let total = 0
-    for (const seconds of Object.values(listeningStats.daily)) total += seconds
-    return Math.floor(total)
+    return sumListeningValues(listeningStats.daily)
+}
+
+export function getTodayPlayCount(): number {
+    return Math.floor(listeningStats.dailyPlays[listeningDayKey()] ?? 0)
+}
+
+export function getWeekPlayCount(): number {
+    return sumListeningValues(listeningStats.dailyPlays, weekStartKey())
+}
+
+export function getMonthPlayCount(): number {
+    return sumListeningValues(listeningStats.dailyPlays, monthStartKey())
+}
+
+export function getTotalPlayCount(): number {
+    return sumListeningValues(listeningStats.dailyPlays)
+}
+
+export function getTrackPlayStats(limit = 20): TrackPlayStat[] {
+    return Object.values(listeningStats.trackPlays)
+        .filter((item) => item.count > 0)
+        .sort((a, b) => b.count - a.count || b.lastPlayedAt - a.lastPlayedAt)
+        .slice(0, limit)
 }
 
 export function getRecentListeningDays(count = 7): ListeningDaySummary[] {
@@ -89,7 +133,12 @@ export function getRecentListeningDays(count = 7): ListeningDaySummary[] {
                 : offset === 1
                   ? "昨天"
                   : `${date.getMonth() + 1}/${date.getDate()}`
-        result.push({ key, label, seconds: Math.floor(listeningStats.daily[key] ?? 0) })
+        result.push({
+            key,
+            label,
+            seconds: Math.floor(listeningStats.daily[key] ?? 0),
+            plays: Math.floor(listeningStats.dailyPlays[key] ?? 0),
+        })
     }
     return result
 }
@@ -111,6 +160,36 @@ function addListeningSeconds(seconds: number) {
     dirty = true
 }
 
+function addTrackPlay(song: PlayerEvent["song"]) {
+    if (!song) return
+    const key = listeningDayKey()
+    listeningStats.dailyPlays[key] = Math.floor(listeningStats.dailyPlays[key] ?? 0) + 1
+    const track = trackKey(song)
+    const previous = listeningStats.trackPlays[track]
+    listeningStats.trackPlays[track] = {
+        key: track,
+        name: song.name,
+        artists: (song.ar ?? []).map((artist) => artist.name).join(" / "),
+        cover: song.al?.picUrl ?? "",
+        providerId: song.providerId,
+        count: (previous?.count ?? 0) + 1,
+        lastPlayedAt: Date.now(),
+    }
+    dirty = true
+}
+
+function handlePlayerEvent(event: PlayerEvent) {
+    if (event.type === "song-change") {
+        pendingTrack = event.song
+        return
+    }
+    if (event.type === "play" && pendingTrack) {
+        const song = pendingTrack
+        pendingTrack = null
+        if (listeningStatsSettings.enabled) addTrackPlay(song)
+    }
+}
+
 function tick() {
     const now = performance.now()
     const elapsed = Math.min(Math.max(now - lastTick, 0), 2000) / 1000
@@ -123,7 +202,11 @@ async function loadStoredStats() {
     if (isTauri()) {
         try {
             const store = await getStatsStore()
-            const stored = await store.get<Record<string, number>>("daily")
+            const [stored, storedPlays, storedTracks] = await Promise.all([
+                store.get<Record<string, number>>("daily"),
+                store.get<Record<string, number>>("plays"),
+                store.get<Record<string, TrackPlayStat>>("trackPlays"),
+            ])
             if (stored && typeof stored === "object") {
                 for (const [key, value] of Object.entries(stored)) {
                     if (
@@ -133,6 +216,45 @@ async function loadStoredStats() {
                         value > 0
                     ) {
                         listeningStats.daily[key] = Math.round(value * 10) / 10
+                    }
+                }
+            }
+            if (storedPlays && typeof storedPlays === "object") {
+                for (const [key, value] of Object.entries(storedPlays)) {
+                    if (
+                        /^\d{4}-\d{2}-\d{2}$/.test(key) &&
+                        typeof value === "number" &&
+                        Number.isFinite(value) &&
+                        value > 0
+                    ) {
+                        listeningStats.dailyPlays[key] = Math.floor(value)
+                    }
+                }
+            }
+            if (storedTracks && typeof storedTracks === "object") {
+                for (const [key, value] of Object.entries(storedTracks)) {
+                    if (
+                        value &&
+                        typeof value === "object" &&
+                        typeof value.name === "string" &&
+                        typeof value.count === "number" &&
+                        Number.isFinite(value.count) &&
+                        value.count > 0
+                    ) {
+                        listeningStats.trackPlays[key] = {
+                            key,
+                            name: value.name,
+                            artists: typeof value.artists === "string" ? value.artists : "",
+                            cover: typeof value.cover === "string" ? value.cover : "",
+                            providerId:
+                                typeof value.providerId === "string" ? value.providerId : undefined,
+                            count: Math.floor(value.count),
+                            lastPlayedAt:
+                                typeof value.lastPlayedAt === "number" &&
+                                Number.isFinite(value.lastPlayedAt)
+                                    ? value.lastPlayedAt
+                                    : 0,
+                        }
                     }
                 }
             }
@@ -155,7 +277,18 @@ export async function flushListeningStats(): Promise<void> {
                 Math.round(seconds * 10) / 10,
             ]),
         )
+        const plays = Object.fromEntries(
+            Object.entries(listeningStats.dailyPlays).map(([key, count]) => [
+                key,
+                Math.floor(count),
+            ]),
+        )
+        const trackPlays = Object.fromEntries(
+            Object.entries(listeningStats.trackPlays).map(([key, item]) => [key, item]),
+        )
         await store.set("daily", data)
+        await store.set("plays", plays)
+        await store.set("trackPlays", trackPlays)
         await store.save()
         lastSaved = Date.now()
     } catch {
@@ -177,6 +310,8 @@ export async function refreshListeningStatsSettings(): Promise<void> {
 
 export async function clearListeningStats(): Promise<void> {
     listeningStats.daily = {}
+    listeningStats.dailyPlays = {}
+    listeningStats.trackPlays = {}
     dirty = true
     await flushListeningStats()
 }
@@ -184,6 +319,7 @@ export async function clearListeningStats(): Promise<void> {
 export async function initListeningStats(): Promise<void> {
     if (started) return
     started = true
+    stopPlayerEvents = onPlayerEvent(handlePlayerEvent)
     await refreshListeningStatsSettings()
     await loadStoredStats()
     stopPlayingWatch = watch(
@@ -199,6 +335,9 @@ export async function initListeningStats(): Promise<void> {
 export function disposeListeningStats() {
     if (timer) clearInterval(timer)
     timer = null
+    stopPlayerEvents?.()
+    stopPlayerEvents = null
+    pendingTrack = null
     stopPlayingWatch?.()
     stopPlayingWatch = null
     void flushListeningStats()
