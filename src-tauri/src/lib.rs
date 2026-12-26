@@ -1,6 +1,8 @@
 #[cfg(desktop)]
 mod desktop;
 #[cfg(desktop)]
+mod local_media;
+#[cfg(desktop)]
 mod plugin_runtime;
 #[cfg(desktop)]
 mod taskbar_lyrics;
@@ -200,6 +202,12 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build());
 
     #[cfg(desktop)]
+    let builder = builder.register_uri_scheme_protocol(
+        local_media::PROTOCOL_SCHEME,
+        local_media::handle_protocol,
+    );
+
+    #[cfg(desktop)]
     let builder = builder.manage(desktop::DesktopState::default());
 
     #[cfg(mobile)]
@@ -209,6 +217,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             desktop::setup(app)?;
+            #[cfg(desktop)]
+            local_media::setup(app.handle());
             #[cfg(desktop)]
             taskbar_lyrics::setup_hook();
             #[cfg(desktop)]
@@ -249,6 +259,18 @@ pub fn run() {
             desktop::set_autostart_enabled,
             #[cfg(desktop)]
             taskbar_lyrics::sync_taskbar_lyrics,
+            #[cfg(desktop)]
+            local_media::register_local_paths,
+            #[cfg(desktop)]
+            local_media::scan_local_music,
+            #[cfg(desktop)]
+            local_media::read_local_bytes,
+            #[cfg(desktop)]
+            local_media::save_local_cover,
+            #[cfg(desktop)]
+            local_media::pick_local_music,
+            #[cfg(desktop)]
+            local_media::pick_local_file,
             #[cfg(not(desktop))]
             ncm_request,
             #[cfg(target_os = "windows")]

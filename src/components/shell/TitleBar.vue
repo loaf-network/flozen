@@ -25,6 +25,7 @@ const shortcutLabel = isMac ? "⌘K" : "Ctrl K"
 const TITLES: Record<string, string> = {
     home: "首页",
     search: "搜索",
+    "local-music": "本地音乐",
     playlists: "歌单",
     "playlist-detail": "歌单",
     settings: "设置",

@@ -265,3 +265,65 @@ export function getLocalPlaylistTracks(id: number): SearchSong[] {
     const playlist = getLocalPlaylist(id)
     return playlist ? [...playlist.tracks] : []
 }
+
+/** 本地歌曲元数据更新后，同步替换本地收藏与本地歌单里的快照。 */
+export function replaceLocalLibraryTrack(song: SearchSong): boolean {
+    const key = trackKey(song)
+    let changed = false
+    const replaceIn = (list: SearchSong[]) => {
+        for (let i = 0; i < list.length; i++) {
+            if (trackKey(list[i]) !== key) continue
+            list[i] = normalizeLocalTrack(song)
+            changed = true
+        }
+    }
+    replaceIn(localLiked)
+    for (const playlist of localPlaylists) replaceIn(playlist.tracks)
+    if (changed) void enqueueSave()
+    return changed
+}
+
+/** 批量同步本地曲目元数据到本地收藏与本地歌单快照。 */
+export function replaceLocalLibraryTracks(songs: readonly SearchSong[]): boolean {
+    if (songs.length === 0) return false
+    const byKey = new Map<string, SearchSong>()
+    for (const song of songs) byKey.set(trackKey(song), normalizeLocalTrack(song))
+    let changed = false
+    const apply = (list: SearchSong[]) => {
+        for (let i = 0; i < list.length; i++) {
+            const next = byKey.get(trackKey(list[i]))
+            if (!next) continue
+            list[i] = { ...next }
+            changed = true
+        }
+    }
+    apply(localLiked)
+    for (const playlist of localPlaylists) apply(playlist.tracks)
+    if (changed) void enqueueSave()
+    return changed
+}
+
+/** 从本地音乐库移除曲目时，一并清理本地收藏与本地歌单里的对应条目。 */
+export function removeLocalTrackFromLibrary(songOrKey: SearchSong | string): boolean {
+    const key = typeof songOrKey === "string" ? songOrKey : trackKey(songOrKey)
+    let changed = false
+    for (let i = localLiked.length - 1; i >= 0; i--) {
+        if (trackKey(localLiked[i]) === key) {
+            localLiked.splice(i, 1)
+            changed = true
+        }
+    }
+    for (const playlist of localPlaylists) {
+        let playlistChanged = false
+        for (let i = playlist.tracks.length - 1; i >= 0; i--) {
+            if (trackKey(playlist.tracks[i]) === key) {
+                playlist.tracks.splice(i, 1)
+                changed = true
+                playlistChanged = true
+            }
+        }
+        if (playlistChanged) playlist.updatedAt = Date.now()
+    }
+    if (changed) void enqueueSave()
+    return changed
+}

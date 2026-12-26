@@ -338,3 +338,13 @@ src-tauri/
 - **P3-14 稳健与安全**：`tauri.conf.json` 配置 CSP（放行 IPC、图片/音频、blob 插件模块、custom CSS/JS 所需指令）；自定义 JS 增加 `customJsTrusted`（默认 false）与 Appearance 二次确认弹窗；`request.ts` 支持超时/外部取消/公开只读重试与超时回退；`utils.ts` 新增 `errorText` 统一错误文案。
 - **清理与校验**：移除未使用的旧 NCM API（`ncmSearch/Suggest/SongUrl/Lyric/SongDetail/Toplist/QR/Logout`）、`parseLrc`、`clearLyricsCache`、`getCrossfadeSeconds`、`toggleRepeat/toggleShuffle`、`pluginLabel` 等；`playerPersist` 复用 `PlaybackQuality/RepeatMode`。`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`、`cargo check`（隔离 target + `RC`）全部通过。
 - **已知注意**：均衡器在遇到无 CORS 音源时会自动旁路并提示；输出设备依赖 WebView2 `setSinkId`；CSP 需真机 `tauri dev` 验证插件 Blob 模块与自定义 JS；`providers/identity.ts` 的 `sources/canonicalId` 仍为后续多平台同曲匹配预留。
+
+### 2026-12-26 本地音乐、歌词清晰开关与聚焦歌词样式
+
+- **本地音乐后端**：新增 `src-tauri/src/local_media.rs`，注册 `flozen-local` 自定义协议（支持 Range/CORS，仅放行已登记路径与封面缓存目录）；提供原生文件/文件夹选择器（Windows COM `IFileOpenDialog`）、目录递归扫描、按字节区间读取、内嵌封面写入 `appData/local-covers`；`Cargo.toml` 增加 `Win32_System_Com`、`Win32_UI_Shell_Common`，`tauri.conf.json` CSP 放行 `flozen-local:` 与 `http://flozen-local.localhost`。
+- **标签解析与曲库**：新增 `src/lib/localTags.ts` 解析 MP3（ID3v1/v2 文本、APIC、USLT、Xing/VBRI/码率时长）、FLAC（STREAMINFO/Vorbis/PICTURE）、MP4/M4A（mvhd/ilst/covr/freeform 歌词）、OGG/Opus、WAV、AAC 估算与 UTF-8/UTF-16/GBK 文本；`localMusic.ts` 持久化 `flozen-local-music.json`，支持同目录 `.lrc` 与封面、拖放/批量导入、并发解析、重新扫描、元数据/封面/歌词覆盖编辑与移除，浏览器预览用内存对象 URL 兜底。
+- **Provider 与页面**：`providers/local.ts` 作为内置 Provider 注册进 `ProviderRegistry`（不进在线 `providers()` 列表，保持无插件空态）；新增 `/app/local` 本地音乐页（侧栏、标题栏、命令面板入口）、`LocalMusic.vue` 与 `LocalTrackEditSheet.vue`；列表/网格、筛选、播放全部/随机、本地歌单与本地收藏、移除确认；`covers.ts` 不再给本地协议/blob 地址追加 `?param=`；本地元数据编辑通过 `localMusicSync.ts` 同步本地歌单、历史与当前播放器/歌词。
+- **歌词清晰按钮**：`lyricPrefs`/`store` 新增 `clearBlur`（`lyricClearBlur`）；`Player.vue` 歌词区右上角增加取消模糊按钮（`Eye/EyeOff`），`PlayerControls.vue` 歌词设置增加开关；`lyrics--clear` 使全列清晰、当前行保持加粗高亮。
+- **聚焦歌词不放大**：`Player.vue` 移除 `.l--active` 的字号/行高/字距/padding 放大与 `font-size` 过渡；当前行只加粗、去模糊、提亮，过渡改为 `filter 0.42s`/`color 0.26s`，并同步更新 `prompts/USER_INTERFACE.md`。
+- **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`、`cargo check`（Windows SDK x64 `rc.exe` + 隔离 target）、`localTags` Node 合成用例（MP3/FLAC/M4A/WAV/文本编码）通过；浏览器预览实测本地文件导入、封面/歌词/时长解析、编辑与播放歌词显示（见下条已知注意）。
+- **已知注意**：本地音乐仅 Tauri 下持久化并在重启后可播放；浏览器预览导入仅当前会话有效。不会修改磁盘音频标签，元数据编辑作为本地库覆盖保存；若音频被移动/删除，播放时会提示本地文件不可用并需重新导入。

@@ -89,6 +89,8 @@ export class MusicService {
     }
 
     async provider(providerId: string): Promise<MusicProvider> {
+        const direct = this.registry.get(providerId)
+        if (direct) return direct
         await this.registry.ensureLoaded()
         const provider = this.registry.get(providerId)
         if (provider) return provider

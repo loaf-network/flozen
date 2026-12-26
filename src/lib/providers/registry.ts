@@ -1,5 +1,7 @@
 import { shallowRef } from "vue"
+import { LOCAL_PROVIDER_ID } from "@/lib/localLibrary"
 import { listPlugins, type PluginInfo } from "@/lib/plugins"
+import { LocalProvider } from "./local"
 import { PluginProvider } from "./plugin"
 import type { MusicProvider } from "./types"
 
@@ -15,6 +17,8 @@ function isNodePlugin(plugin: PluginInfo): boolean {
  * 只保存轻量 Provider 适配器，真正启停与运行实例由 plugin-host 管理。
  */
 export class ProviderRegistry {
+    /** 内置 Provider（本地音乐）不参与在线音源列表，但可通过 get(providerId) 调用。 */
+    private builtins = new Map<string, MusicProvider>([[LOCAL_PROVIDER_ID, new LocalProvider()]])
     private providers = new Map<string, MusicProvider>()
     private loaded = false
     /** 供界面响应式读取当前已启用的 Provider 列表。 */
@@ -43,7 +47,7 @@ export class ProviderRegistry {
     }
 
     get(providerId: string): MusicProvider | undefined {
-        return this.providers.get(providerId)
+        return this.builtins.get(providerId) ?? this.providers.get(providerId)
     }
 
     list(): MusicProvider[] {

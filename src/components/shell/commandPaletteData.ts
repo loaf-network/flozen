@@ -1,6 +1,7 @@
 import type { Component, Ref } from "vue"
 import {
     Captions,
+    FileMusic,
     Home,
     Info,
     Layers,
@@ -111,6 +112,15 @@ export const NAV_DEFS: NavDef[] = [
         to: "/app/search",
         routeNames: ["search"],
         keywords: ["搜索", "查找", "search"],
+    },
+    {
+        id: "nav-local",
+        title: "本地音乐",
+        description: "播放与管理本地音频、封面与歌词",
+        icon: FileMusic,
+        to: "/app/local",
+        routeNames: ["local-music"],
+        keywords: ["本地", "本地音乐", "本地文件", "local", "导入"],
     },
     {
         id: "nav-playlists",

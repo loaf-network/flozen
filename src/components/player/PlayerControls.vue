@@ -263,6 +263,10 @@ function onToggleTranslation(value: boolean) {
     void setLyricPrefs({ showTranslation: value }).catch(() => toast.error("保存译文设置失败。"))
 }
 
+function onToggleClearBlur(value: boolean) {
+    void setLyricPrefs({ clearBlur: value }).catch(() => toast.error("保存歌词模糊设置失败。"))
+}
+
 watch(lyricSheetOpen, (open) => {
     if (!open) return
     customLyrics.value = hasCustomLyrics()
@@ -507,6 +511,14 @@ watch(
                                 :model-value="lyricPrefs.showTranslation"
                                 label="显示歌词译文"
                                 @update:model-value="onToggleTranslation"
+                            />
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="t-body text-muted-foreground">取消歌词模糊</span>
+                            <AppSwitch
+                                :model-value="lyricPrefs.clearBlur"
+                                label="取消歌词模糊"
+                                @update:model-value="onToggleClearBlur"
                             />
                         </div>
                     </div>

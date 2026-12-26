@@ -17,8 +17,16 @@ const props = withDefaults(
         showAlbum?: boolean
         showCover?: boolean
         removable?: boolean
+        extraMenuItems?: { key: string; label: string; danger?: boolean }[]
     }>(),
-    { index: undefined, liked: false, showAlbum: true, showCover: true, removable: false },
+    {
+        index: undefined,
+        liked: false,
+        showAlbum: true,
+        showCover: true,
+        removable: false,
+        extraMenuItems: () => [],
+    },
 )
 
 const emit = defineEmits<{
@@ -34,9 +42,10 @@ const artists = computed(() => props.song.ar.map((a) => a.name).join(" / ") || "
 const cover = computed(() => trackCover(props.song, 120))
 
 const menuItems = computed(() => {
-    const items = [
+    const items: { key: string; label: string; danger?: boolean }[] = [
         { key: "next", label: "下一首播放" },
         { key: "queue", label: "加入播放队列" },
+        ...props.extraMenuItems,
     ]
     if (props.removable) items.push({ key: "remove", label: "从歌单中移除" })
     items.push({ key: "like", label: props.liked ? "取消喜欢" : "喜欢" })

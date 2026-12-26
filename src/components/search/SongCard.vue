@@ -8,11 +8,15 @@ import AppCover from "@/components/kit/AppCover.vue"
 import AppMenu from "@/components/kit/AppMenu.vue"
 import type { SearchSong } from "@/lib/api"
 
-const props = defineProps<{
-    song: SearchSong
-    liked?: boolean
-    showMenu?: boolean
-}>()
+const props = withDefaults(
+    defineProps<{
+        song: SearchSong
+        liked?: boolean
+        showMenu?: boolean
+        extraMenuItems?: { key: string; label: string; danger?: boolean }[]
+    }>(),
+    { liked: false, showMenu: true, extraMenuItems: () => [] },
+)
 
 const emit = defineEmits<{
     play: [song: SearchSong]
@@ -31,6 +35,7 @@ const menuItems = computed(() => [
     { key: "play", label: "立即播放" },
     { key: "next", label: "下一首播放" },
     { key: "queue", label: "加入播放队列" },
+    ...props.extraMenuItems,
     { key: "like", label: props.liked ? "取消喜欢" : "喜欢" },
 ])
 </script>

@@ -32,6 +32,11 @@ const router = createRouter({
                     component: () => import("@/pages/Search.vue"),
                 },
                 {
+                    path: "local",
+                    name: "local-music",
+                    component: () => import("@/pages/LocalMusic.vue"),
+                },
+                {
                     path: "settings",
                     name: "settings",
                     component: () => import("@/pages/Settings.vue"),

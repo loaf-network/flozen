@@ -168,6 +168,8 @@ async function startCoordinator() {
         () =>
             [
                 player.currentSong ? trackKey(player.currentSong) : "",
+                player.currentSong?.name ?? "",
+                player.currentSong?.ar?.map((artist) => artist.name).join(" / ") ?? "",
                 player.currentLyricIndex,
                 player.lyrics,
                 player.playing,

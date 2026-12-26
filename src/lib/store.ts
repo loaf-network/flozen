@@ -51,6 +51,7 @@ const DEFAULTS = {
     lyricFontScale: 1,
     lyricShowTranslation: true,
     lyricWeight: 600,
+    lyricClearBlur: false,
     taskbarLyrics: false,
     taskbarLyricsPosition: "right" as TaskbarLyricsPosition,
     taskbarLyricsWidth: 420,

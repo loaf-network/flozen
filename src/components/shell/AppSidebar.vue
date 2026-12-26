@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import {
+    FileMusic,
     Home,
     ListMusic,
     RefreshCw,
@@ -40,6 +41,7 @@ let request = 0
 const nav = [
     { to: "/app", label: "首页", icon: Home, exact: true },
     { to: "/app/search", label: "搜索", icon: Search, exact: false },
+    { to: "/app/local", label: "本地音乐", icon: FileMusic, exact: false },
     { to: "/app/playlists", label: "歌单", icon: ListMusic, exact: false },
 ]
 
@@ -265,7 +267,7 @@ function openPlaylist(id: number) {
 
 .sidebar--collapsed .nav {
     padding: 10px 8px 8px;
-    /* 收起态只有 3 个导航图标，不需要任何纵向滚动 */
+    /* 收起态只有导航图标，不需要任何纵向滚动 */
     overflow-y: hidden;
     scrollbar-width: none;
 }

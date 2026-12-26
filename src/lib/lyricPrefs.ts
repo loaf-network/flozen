@@ -8,6 +8,8 @@ export interface LyricPrefs {
     fontScale: number
     showTranslation: boolean
     weight: LyricWeight
+    /** 取消非当前行模糊，方便录制歌词或清晰阅读全列 */
+    clearBlur: boolean
 }
 
 export const LYRIC_FONT_PRESETS = [
@@ -27,6 +29,7 @@ export const lyricPrefs = reactive<LyricPrefs>({
     fontScale: 1,
     showTranslation: true,
     weight: 600,
+    clearBlur: false,
 })
 
 let loaded = false
@@ -52,6 +55,7 @@ export function loadLyricPrefs(): Promise<void> {
             lyricPrefs.fontScale = clampScale(config.lyricFontScale)
             lyricPrefs.showTranslation = config.lyricShowTranslation !== false
             lyricPrefs.weight = normalizeWeight(config.lyricWeight)
+            lyricPrefs.clearBlur = config.lyricClearBlur === true
             loaded = true
         })
         .catch(() => {
@@ -77,5 +81,9 @@ export async function setLyricPrefs(patch: Partial<LyricPrefs>): Promise<void> {
         const value = normalizeWeight(patch.weight)
         lyricPrefs.weight = value
         await saveConfig("lyricWeight", value)
+    }
+    if (patch.clearBlur !== undefined) {
+        lyricPrefs.clearBlur = Boolean(patch.clearBlur)
+        await saveConfig("lyricClearBlur", lyricPrefs.clearBlur)
     }
 }

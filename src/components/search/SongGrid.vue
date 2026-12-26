@@ -15,6 +15,7 @@ withDefaults(
         likedKeys?: string[]
         showMenu?: boolean
         skeletonCount?: number
+        extraMenuItems?: { key: string; label: string; danger?: boolean }[]
     }>(),
     {
         loading: false,
@@ -24,6 +25,7 @@ withDefaults(
         likedKeys: () => [],
         showMenu: true,
         skeletonCount: 8,
+        extraMenuItems: () => [],
     },
 )
 
@@ -56,6 +58,7 @@ const emit = defineEmits<{
                 :song="song"
                 :liked="likedIds.includes(song.id) || likedKeys.includes(trackKey(song))"
                 :show-menu="showMenu"
+                :extra-menu-items="extraMenuItems"
                 @play="emit('play', $event)"
                 @menu="(key, s) => emit('menu', key, s)"
             />

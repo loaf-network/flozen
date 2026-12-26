@@ -5,7 +5,8 @@ import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
 import { musicService, NETEASE_PROVIDER_ID, trackKey, type Track } from "./providers"
 import { coverUrl } from "./covers"
 import { getCurrentLine, type LyricLine } from "./lyrics"
-import { getCachedLyrics, setCachedLyrics } from "./lyricsCache"
+import { deleteCachedLyrics, getCachedLyrics, setCachedLyrics } from "./lyricsCache"
+import { LOCAL_PROVIDER_ID } from "./localLibrary"
 import { loadConfig, ncmSession } from "./store"
 import { getVipLevel } from "./ncmActions"
 import { initMedia, updateMedia, clearMedia } from "./smtc"
@@ -866,7 +867,11 @@ function onAudioError() {
             return
         }
         player.playing = false
-        toast.error("歌曲播放失败，请稍后重试。")
+        if (song.providerId === LOCAL_PROVIDER_ID) {
+            toast.error("本地文件无法播放，可能已被移动或删除。")
+        } else {
+            toast.error("歌曲播放失败，请稍后重试。")
+        }
     }
     player.loading = false
 }
@@ -1008,7 +1013,6 @@ async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
     playedShuffleIds.add(songKey(song))
     invalidatePlan()
     preloadFailedKey = ""
-
     try {
         const cached =
             preloaded?.songKey === songKey(song) && preloaded.prefQuality === player.quality
@@ -1036,7 +1040,9 @@ async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
         const { url, data: urlData, quality } = await fetchSongUrl(song)
         if (seq !== loadSeq) return
         if (!url) {
-            if (urlData?.[0]?.fee === 1) {
+            if (song.providerId === LOCAL_PROVIDER_ID) {
+                toast.error("本地文件无法读取，可能已被移动或删除。")
+            } else if (urlData?.[0]?.fee === 1) {
                 toast.error("该歌曲为VIP专享，请开通VIP后播放。")
             } else if (urlData?.[0]?.fee === 4) {
                 toast.error("该歌曲需要购买专辑后播放。")
@@ -1384,6 +1390,53 @@ export function formatTime(seconds: number) {
     const m = Math.floor(seconds / 60)
     const s = Math.floor(seconds % 60)
     return `${m}:${String(s).padStart(2, "0")}`
+}
+
+/** 批量同步歌曲元数据到队列、历史与当前播放曲目，供本地歌曲批量重扫后刷新展示。 */
+export function replacePlayerSongsMetadata(songs: SearchSong[]) {
+    if (songs.length === 0) return
+    const byKey = new Map<string, SearchSong>()
+    for (const song of songs) byKey.set(songKey(song), song)
+    for (let i = 0; i < player.queue.length; i++) {
+        const next = byKey.get(songKey(player.queue[i]))
+        if (next) player.queue[i] = next
+    }
+    let historyChanged = false
+    for (let i = 0; i < playHistory.length; i++) {
+        const next = byKey.get(songKey(playHistory[i].song))
+        if (next) {
+            playHistory[i] = { ...playHistory[i], song: next }
+            historyChanged = true
+        }
+    }
+    if (historyChanged) saveHistory([...playHistory])
+    if (player.currentSong) {
+        const next = byKey.get(songKey(player.currentSong))
+        if (next) {
+            player.currentSong = next
+            syncMediaMetadata(next)
+            void setWindowTitle(next)
+        }
+    }
+}
+
+/** 本地歌曲元数据被编辑后，同步更新队列、历史与当前播放歌曲的展示信息。 */
+export function replacePlayerSongMetadata(song: SearchSong) {
+    replacePlayerSongsMetadata([song])
+}
+
+/** 本地歌词被编辑或替换后，重新读取当前歌曲歌词。 */
+export async function refreshCurrentLyrics(): Promise<void> {
+    const song = player.currentSong
+    if (!song) return
+    const key = songKey(song)
+    deleteCachedLyrics(key)
+    const lyricRes = await musicService.lyric(songTrack(song)).catch(() => null)
+    if (!player.currentSong || songKey(player.currentSong) !== key) return
+    const lyrics = lyricRes ? parseProviderLyrics(lyricRes) : []
+    if (lyrics.length > 0) setCachedLyrics(key, lyrics)
+    player.lyrics = lyrics
+    syncLyricIndex(true)
 }
 
 async function loadAudioSettings() {

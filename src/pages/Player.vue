@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { Music } from "@lucide/vue"
+import { Eye, EyeOff, Music } from "@lucide/vue"
+import { toast } from "vue-sonner"
 import { player, seek, seekRelative, toggle } from "@/lib/player"
 import { coverUrl, trackCover } from "@/lib/covers"
 import { loadConfig } from "@/lib/store"
-import { loadLyricPrefs, lyricPrefs } from "@/lib/lyricPrefs"
+import { loadLyricPrefs, lyricPrefs, setLyricPrefs } from "@/lib/lyricPrefs"
+import AppIconButton from "@/components/kit/AppIconButton.vue"
+import AppTooltip from "@/components/kit/AppTooltip.vue"
 import PlayerControls from "@/components/player/PlayerControls.vue"
 import { useVisualMotion } from "@/components/player/visualMotion"
 
@@ -127,6 +130,12 @@ function onClickLine(time: number) {
     if (currentIdx.value === previous) autoScroll()
 }
 
+function toggleLyricsBlur() {
+    void setLyricPrefs({ clearBlur: !lyricPrefs.clearBlur }).catch(() =>
+        toast.error("保存歌词模糊设置失败，请稍后重试。"),
+    )
+}
+
 // ── 取色：四象限采样用于液体流动色团 ──
 function extractColors(url: string) {
     const img = new Image()
@@ -235,6 +244,23 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 
         <!-- 右列 -->
         <section class="right" aria-label="歌词">
+            <div v-if="allLines.length" class="lyrics-tools">
+                <AppTooltip
+                    :content="lyricPrefs.clearBlur ? '恢复歌词模糊' : '取消歌词模糊'"
+                    side="left"
+                >
+                    <AppIconButton
+                        :label="lyricPrefs.clearBlur ? '恢复歌词模糊' : '取消歌词模糊'"
+                        :active="lyricPrefs.clearBlur"
+                        size="md"
+                        class="lyrics-tool-btn"
+                        @click="toggleLyricsBlur"
+                    >
+                        <Eye v-if="lyricPrefs.clearBlur" :size="16" />
+                        <EyeOff v-else :size="16" />
+                    </AppIconButton>
+                </AppTooltip>
+            </div>
             <div v-if="!allLines.length" class="empty">
                 {{ player.loading ? "正在获取歌词…" : "暂无歌词" }}
             </div>
@@ -242,7 +268,10 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
                 v-else
                 ref="lyricsEl"
                 class="lyrics"
-                :class="{ 'lyrics--translated': hasTranslations }"
+                :class="{
+                    'lyrics--translated': hasTranslations,
+                    'lyrics--clear': lyricPrefs.clearBlur,
+                }"
                 @wheel.passive="onScrollIntent"
                 @touchmove.passive="onScrollIntent"
                 @pointerdown.self="onScrollIntent"
@@ -516,9 +545,34 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     grid-column: 2;
     min-width: 0;
     overflow: hidden;
-    --lyrics-mask: linear-gradient(to bottom, transparent, var(--media-bg) 6% 94%, transparent);
-    -webkit-mask-image: var(--lyrics-mask);
-    mask-image: var(--lyrics-mask);
+}
+.lyrics-tools {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.lyrics-tool-btn {
+    border: 1px solid var(--media-hover);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--media-bg) 32%, transparent);
+    color: var(--media-fg-2);
+    transition:
+        background-color var(--dur-1) var(--ease-out),
+        border-color var(--dur-1) var(--ease-out),
+        color var(--dur-1) var(--ease-out);
+}
+.lyrics-tool-btn:hover:not(:disabled),
+.lyrics-tool-btn[aria-pressed="true"] {
+    border-color: var(--media-fg-2);
+    background: var(--media-hover);
+    color: var(--media-fg);
+}
+.lyrics-tool-btn:focus-visible {
+    outline-color: var(--media-fg);
 }
 .lyrics {
     position: relative;
@@ -528,6 +582,9 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: var(--media-rail) transparent;
+    --lyrics-mask: linear-gradient(to bottom, transparent, var(--media-bg) 6% 94%, transparent);
+    -webkit-mask-image: var(--lyrics-mask);
+    mask-image: var(--lyrics-mask);
 }
 .spacer {
     height: 50%;
@@ -544,11 +601,11 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
-    /* 回退到原 Apple Music 式聚焦歌词的模糊基线。 */
+    /* 保留 Apple Music 式聚焦歌词的模糊基线；聚焦行仅加粗变清晰，不再放大。 */
     filter: blur(5px);
     transition:
-        filter 0.5s var(--ease-out),
-        color 0.3s var(--ease-out);
+        filter 0.42s var(--ease-out),
+        color 0.26s var(--ease-out);
 }
 .lyrics--translated .line {
     /* 原文 + 译文按内容自然撑开，避免固定行高造成空洞。 */
@@ -558,9 +615,8 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 .line-translation {
     display: block;
     transition:
-        opacity 0.4s var(--ease-out),
-        color 0.24s var(--ease-out),
-        font-size 0.36s var(--ease-out);
+        opacity 0.3s var(--ease-out),
+        color 0.24s var(--ease-out);
 }
 .line-text {
     font-size: calc(clamp(20px, 2.75vw, 28px) * var(--lyric-scale, 1));
@@ -574,7 +630,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 }
 .l--active .lyric-word {
     opacity: 0.55;
-    transition: opacity 120ms var(--ease-out);
+    transition: opacity 160ms var(--ease-out);
 }
 .l--active .lyric-word.is-sung {
     opacity: 1;
@@ -591,22 +647,24 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 }
 .l--active {
     color: var(--media-fg);
-    filter: none;
-    padding: 12px 0;
+    filter: blur(0px);
 }
 .l--active .line-text {
-    filter: blur(0px);
-    font-size: calc(clamp(28px, 4vw, 40px) * var(--lyric-scale, 1));
     font-weight: var(--lyric-active-weight, 700);
-    line-height: 1.4;
-    letter-spacing: 0;
 }
 .l--active .line-translation {
     color: color-mix(in srgb, var(--media-fg) 78%, transparent);
+    opacity: 1;
+}
+.lyrics--clear .line {
     filter: blur(0px);
-    font-size: clamp(15px, 1.7vw, 17px);
-    line-height: 1.45;
-    letter-spacing: 0.01em;
+}
+.lyrics--clear .line:not(.l--active) {
+    color: color-mix(in srgb, var(--media-fg) 72%, transparent);
+}
+.lyrics--clear .line:not(.l--active) .line-translation {
+    color: color-mix(in srgb, var(--media-fg) 68%, transparent);
+    opacity: 1;
 }
 @media (hover: hover) {
     /* 悬停歌词区时整列平滑变清晰，保留“可读全列”的既有体验。 */
@@ -621,6 +679,9 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     }
     .right:hover .line:not(.l--active) .line-translation {
         color: color-mix(in srgb, var(--media-fg) 68%, transparent);
+    }
+    .lyrics--clear .line:not(.l--active):hover {
+        color: var(--media-fg);
     }
 }
 .line:focus-visible {
@@ -657,18 +718,12 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     .line-translation {
         font-size: 14px;
     }
-    .l--active {
-        padding: 8px 0;
-    }
-    .l--active .line-text {
-        font-size: calc(clamp(26px, 3.6vw, 34px) * var(--lyric-scale, 1));
-    }
-    .l--active .line-translation {
-        font-size: 15px;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .line,
+    .line-text,
+    .line-translation,
     .l--active .lyric-word {
         transition: none;
     }

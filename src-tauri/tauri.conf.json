@@ -37,7 +37,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; img-src 'self' asset: http://asset.localhost data: blob: https: http:; media-src 'self' asset: http://asset.localhost blob: data: https: http:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' blob: 'unsafe-eval'; worker-src 'self' blob:"
+      "csp": "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* flozen-local: http://flozen-local.localhost; img-src 'self' asset: http://asset.localhost data: blob: https: http: flozen-local: http://flozen-local.localhost; media-src 'self' asset: http://asset.localhost blob: data: https: http: flozen-local: http://flozen-local.localhost; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' blob: 'unsafe-eval'; worker-src 'self' blob:"
     }
   },
   "bundle": {
