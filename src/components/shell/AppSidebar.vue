@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import {
+    Headphones,
     FileMusic,
     Home,
     ListMusic,
@@ -22,6 +23,12 @@ import {
     toLocalPlaylistSimple,
 } from "@/lib/localLibrary"
 import type { PlaylistSimple } from "@/lib/api"
+import {
+    formatListeningDuration,
+    getTodayListeningSeconds,
+    listeningStats,
+    listeningStatsSettings,
+} from "@/lib/listeningStats"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
@@ -58,6 +65,13 @@ const localItems = computed<PlaylistSimple[]>(() => {
 
 const displayPlaylists = computed(() =>
     [...localItems.value, ...playlists.value.filter((p) => p.id !== 0)].slice(0, 40),
+)
+
+const todayListeningLabel = computed(
+    () => `今日听歌 ${formatListeningDuration(getTodayListeningSeconds())}`,
+)
+const showListeningTime = computed(
+    () => listeningStats.ready && listeningStatsSettings.enabled && listeningStatsSettings.sidebar,
 )
 
 async function load(force = false) {
@@ -191,6 +205,24 @@ function openPlaylist(id: number) {
         </nav>
 
         <div class="foot">
+            <AppTooltip
+                v-if="showListeningTime"
+                :content="todayListeningLabel"
+                side="right"
+                :disabled="!props.collapsed"
+                class="nav-trigger"
+            >
+                <RouterLink
+                    to="/app/settings/listening-stats"
+                    class="nav-item listening-time"
+                    :class="route.path === '/app/settings/listening-stats' && 'is-active'"
+                    :aria-label="props.collapsed ? todayListeningLabel : undefined"
+                >
+                    <Headphones :size="15" class="shrink-0" aria-hidden="true" />
+                    <span class="nav-label">{{ todayListeningLabel }}</span>
+                </RouterLink>
+            </AppTooltip>
+
             <AppTooltip
                 content="设置"
                 side="right"
@@ -415,6 +447,16 @@ function openPlaylist(id: number) {
     height: 34px;
     font-size: 12.5px;
     font-weight: 400;
+}
+
+.listening-time {
+    height: 28px;
+    font-size: 11.5px;
+    color: var(--fg-3);
+}
+
+.listening-time :deep(svg) {
+    color: var(--fg-2);
 }
 
 .empty-hint {

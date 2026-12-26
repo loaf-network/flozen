@@ -35,6 +35,7 @@ const TITLES: Record<string, string> = {
     "settings-privacy": "隐私",
     "settings-toolbox": "工具箱",
     "settings-taskbar-lyrics": "任务栏歌词",
+    "settings-listening-stats": "听歌统计",
     "settings-plugins": "插件",
     "settings-about": "关于",
     player: "正在播放",

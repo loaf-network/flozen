@@ -57,6 +57,11 @@ const router = createRouter({
                     component: () => import("@/pages/settings/Audio.vue"),
                 },
                 {
+                    path: "settings/listening-stats",
+                    name: "settings-listening-stats",
+                    component: () => import("@/pages/settings/ListeningStats.vue"),
+                },
+                {
                     path: "settings/privacy",
                     name: "settings-privacy",
                     component: () => import("@/pages/settings/Privacy.vue"),

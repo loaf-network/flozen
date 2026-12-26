@@ -363,3 +363,9 @@ src-tauri/
 
 - `taskbar_lyrics.rs`：`sync_taskbar_lyrics` 新增 `offset_y`/`height` 参数；`compute_layout` 以旧空白区段为默认锚点，`offsetX/offsetY` 按 DPI 换算后不再夹回图标区，只夹在显示器边界内；`height=0` 沿用任务栏高度。`store.ts`/`taskbarLyrics.ts` 新增 `taskbarLyricsOffsetY`、`taskbarLyricsHeight`、`taskbarLyricsFontWeight`、`taskbarLyricsAlign`、`taskbarLyricsShowTranslation`、`taskbarLyricsTextColor`，并放宽宽度/字号/偏移范围。
 - `pages/settings/TaskbarLyrics.vue` 重写：X/Y 轴偏移、宽度、高度、字号数字输入（应用/回车），字体粗细、文字对齐、文字颜色、显示译文、恢复默认样式；窗口 `TaskbarLyrics.vue` 支持字重/对齐/颜色/译文开关。校验：`npm run lint`、`npx vue-tsc --noEmit`、`cargo check` 通过；实机改 Y 偏移 -20 后窗口 y 从 1716 到 1681（-20×1.75 DPI）。
+
+### 2026-12-26 听歌时长统计
+
+- 新增 `src/lib/listeningStats.ts`：按本地日期（YYYY-MM-DD）在 `flozen-listening-stats.json` 的 `daily` 逐秒累计，`player.playing` 时才计时（1s 定时 + performance.now 差值，≤2s），每 10 秒及暂停时落盘；导出今日/本周/本月/累计、最近 7 天、格式化、清空与设置刷新。
+- `store.ts` 新增 `listeningStatsEnabled`/`listeningStatsSidebar`；`App.vue` 启动 init、卸载 dispose；`AppSidebar.vue` 左下角「今日听歌 …」链接；`Settings.vue` 新增听歌统计入口（显示今日）；新增 `pages/settings/ListeningStats.vue`（4 个汇总卡、最近 7 天条形、两个开关、清空确认）及路由/TitleBar 标题。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；浏览器预览置 playing 2.6s 后侧边栏 0 秒 → 2 秒。

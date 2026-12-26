@@ -67,6 +67,8 @@ const DEFAULTS = {
     taskbarLyricsAlign: "center" as TaskbarLyricsAlign,
     taskbarLyricsShowTranslation: true,
     taskbarLyricsTextColor: "auto" as TaskbarLyricsTextColor,
+    listeningStatsEnabled: true,
+    listeningStatsSidebar: true,
     equalizerEnabled: false,
     equalizerPreset: "flat" as EqualizerPresetId,
     equalizerBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as number[],

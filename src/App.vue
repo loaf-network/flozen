@@ -18,6 +18,7 @@ import { next, player, prev, toggle } from "@/lib/player"
 import { trackKey } from "@/lib/providers"
 import { setTrayState, syncCloseToTray } from "@/lib/desktop"
 import { disposeTaskbarLyrics, initTaskbarLyrics } from "@/lib/taskbarLyrics"
+import { disposeListeningStats, initListeningStats } from "@/lib/listeningStats"
 import { applyCustomization, installCustomizeApi } from "@/lib/customize"
 import { webUiManager } from "@/lib/plugins"
 import "vue-sonner/style.css"
@@ -115,6 +116,7 @@ onMounted(async () => {
     }
     void webUiManager.refresh()
     void initTaskbarLyrics()
+    void initListeningStats()
 })
 
 onBeforeUnmount(() => {
@@ -123,6 +125,7 @@ onBeforeUnmount(() => {
     unlistenTray = []
     stopTrayStateWatch?.()
     disposeTaskbarLyrics()
+    disposeListeningStats()
 })
 </script>
 

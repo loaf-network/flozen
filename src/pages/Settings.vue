@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
 import {
+    ChartColumn,
     Info,
     Palette,
     Captions,
@@ -20,6 +21,7 @@ import AppEmpty from "@/components/kit/AppEmpty.vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import SettingsGroup from "@/components/settings/SettingsGroup.vue"
 import { loadConfig, loadTheme, type ThemeMode } from "@/lib/store"
+import { formatListeningDuration, getTodayListeningSeconds } from "@/lib/listeningStats"
 import pkg from "../../package.json"
 
 const router = useRouter()
@@ -121,6 +123,25 @@ function go(path: string) {
                             class="grid h-7 w-7 place-items-center rounded-md bg-muted text-muted-foreground"
                         >
                             <SlidersHorizontal :size="15" aria-hidden="true" />
+                        </span>
+                    </template>
+                </AppListRow>
+                <AppListRow
+                    title="听歌统计"
+                    subtitle="今日听歌时长与最近趋势"
+                    chevron
+                    @click="go('/app/settings/listening-stats')"
+                >
+                    <template #leading>
+                        <span
+                            class="grid h-7 w-7 place-items-center rounded-md bg-muted text-muted-foreground"
+                        >
+                            <ChartColumn :size="15" aria-hidden="true" />
+                        </span>
+                    </template>
+                    <template #trailing>
+                        <span class="text-[12px] text-muted-foreground">
+                            今日 {{ formatListeningDuration(getTodayListeningSeconds()) }}
                         </span>
                     </template>
                 </AppListRow>
