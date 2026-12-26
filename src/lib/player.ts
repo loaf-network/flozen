@@ -4,10 +4,10 @@ import router from "@/router"
 import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
 import { musicService, NETEASE_PROVIDER_ID, trackKey, type Track } from "./providers"
 import { coverUrl } from "./covers"
-import { parseLyrics, getCurrentLine, type LyricLine } from "./lyrics"
-import { deleteCachedLyrics, getCachedLyrics, setCachedLyrics } from "./lyricsCache"
-import { loadConfig, ncmSession, saveConfig } from "./store"
-import { getVipLevel, type VipLevel } from "./ncmActions"
+import { getCurrentLine, type LyricLine } from "./lyrics"
+import { getCachedLyrics, setCachedLyrics } from "./lyricsCache"
+import { loadConfig, ncmSession } from "./store"
+import { getVipLevel } from "./ncmActions"
 import { initMedia, updateMedia, clearMedia } from "./smtc"
 import { emitPlayerEvent } from "./plugins/events"
 import {
@@ -30,6 +30,14 @@ import {
     type PlayerSnapshot,
     type HistoryEntry,
 } from "./playerPersist"
+import type { PlayMode, PlayerState } from "./playerTypes"
+import { QUALITY_OPTIONS, VIP_QUALITY_LIMIT, qualityIndex } from "./playerTypes"
+import { createAudioSpectrum, type LevelListener } from "./playerSpectrum"
+import { createPlayerLyrics } from "./playerLyrics"
+import { createCrossfadeEngine } from "./playerCrossfade"
+
+export type { PlayMode, PlayerState, QualityOption } from "./playerTypes"
+export { PLAY_MODE_LABEL, QUALITY_OPTIONS, qualityIndex } from "./playerTypes"
 
 function createAudioElement() {
     const el = new Audio()
@@ -67,26 +75,6 @@ async function setWindowTitle(song: SearchSong | null) {
     }
 }
 
-export interface PlayerState {
-    audio: HTMLAudioElement
-    currentSong: SearchSong | null
-    queue: SearchSong[]
-    queueIndex: number
-    playing: boolean
-    currentTime: number
-    duration: number
-    volume: number
-    quality: "standard" | "higher" | "exhigh" | "lossless" | "hires" | "jymaster"
-    actualQuality: PlayerState["quality"]
-    repeatMode: "none" | "all" | "one"
-    shuffle: boolean
-    lyrics: LyricLine[]
-    currentLyricIndex: number
-    /** 当前歌曲的歌词时间偏移（秒），正数表示歌词延后显示 */
-    lyricOffset: number
-    loading: boolean
-}
-
 export const player = reactive<PlayerState>({
     audio,
     currentSong: null,
@@ -106,197 +94,20 @@ export const player = reactive<PlayerState>({
     loading: false,
 })
 
-// 频谱只旁路采样 captureStream；绝不把 <audio> 接到可关闭的 Web Audio 输出图里。
-// 不支持捕获、跨域受限或没有可见订阅者时，原始音频照常播放。
-const capture = audio as HTMLAudioElement & {
-    captureStream?: () => MediaStream
-    mozCaptureStream?: () => MediaStream
-    webkitCaptureStream?: () => MediaStream
-}
-const captureStream =
-    capture.captureStream ?? capture.mozCaptureStream ?? capture.webkitCaptureStream
-const AudioContextCtor =
-    typeof AudioContext !== "undefined"
-        ? AudioContext
-        : (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-const LEVELS_INTERVAL = 50
-
-type LevelListener = (levels: readonly number[] | null) => void
-interface Spectrum {
-    ctx: AudioContext
-    stream?: MediaStream
-    ownedCtx: boolean
-    analyser: AnalyserNode
-    data: Uint8Array
-    bands: Map<number, { start: number; end: number; gain: number }[]>
-    levels: Map<number, number[]>
-}
-const levelListeners = new Set<{ count: number; notify: LevelListener }>()
-let spectrum: Spectrum | null = null
-let spectrumTimer: ReturnType<typeof setTimeout> | null = null
-let captureAttempts = 0
-let captureFailed = false
+// 频谱优先复用均衡器图的 analyser；否则旁路采样 captureStream。不支持捕获或跨域受限时原始音频照常播放。
 let currentAudioSrc = ""
 let corsRetried = false
 
-function stopSpectrum() {
-    if (spectrumTimer !== null) clearTimeout(spectrumTimer)
-    spectrumTimer = null
-    const old = spectrum
-    spectrum = null
-    if (!old) return
-    old.stream?.getTracks().forEach((track) => track.stop())
-    if (old.ownedCtx) void old.ctx.close().catch(() => {})
-    for (const { notify } of levelListeners) notify(null)
-}
-
-function activeFxAnalyser() {
-    return isElementInEqualizerGraph(audio) ? getEqualizerAnalyser() : null
-}
-
-function canSample() {
-    const fx = activeFxAnalyser()
-    return (
-        levelListeners.size > 0 &&
-        !document.hidden &&
-        !audio.paused &&
-        !audio.ended &&
-        !corsRetried &&
-        audio.readyState >= 2 &&
-        audio.currentSrc === currentAudioSrc &&
-        Boolean(currentAudioSrc && (fx || (captureStream && AudioContextCtor)))
-    )
-}
-
-function createSpectrum() {
-    const fx = activeFxAnalyser()
-    if (fx) {
-        const graph = {
-            ctx: fx.ctx,
-            ownedCtx: false,
-            analyser: fx.analyser,
-            data: new Uint8Array(fx.analyser.frequencyBinCount),
-            bands: new Map(),
-            levels: new Map(),
-        } satisfies Spectrum
-        spectrum = graph
-        if (fx.ctx.state === "suspended") {
-            void fx.ctx.resume().then(
-                () => spectrum === graph && refreshSpectrum(),
-                () => spectrum === graph && stopSpectrum(),
-            )
-        }
-        return
-    }
-    if (!captureStream || !AudioContextCtor) return
-    let ctx: AudioContext | undefined
-    let stream: MediaStream | undefined
-    try {
-        stream = captureStream.call(audio)
-        if (!stream.getAudioTracks().length) {
-            stream.getTracks().forEach((track) => track.stop())
-            // 某些媒体在 readyState 更新之后才暴露捕获的音轨；有限重试，不空转。
-            if (++captureAttempts < 4) spectrumTimer = setTimeout(sampleSpectrum, 500)
-            return
-        }
-        ctx = new AudioContextCtor()
-        const analyser = ctx.createAnalyser()
-        analyser.fftSize = 512
-        analyser.smoothingTimeConstant = 0.72
-        analyser.minDecibels = -85
-        analyser.maxDecibels = -25
-        const sink = ctx.createGain()
-        sink.gain.value = 0
-        ctx.createMediaStreamSource(stream).connect(analyser).connect(sink).connect(ctx.destination)
-        const graph = {
-            ctx,
-            stream,
-            ownedCtx: true,
-            analyser,
-            data: new Uint8Array(analyser.frequencyBinCount),
-            bands: new Map(),
-            levels: new Map(),
-        } satisfies Spectrum
-        spectrum = graph
-        if (ctx.state === "suspended") {
-            // Autoplay 可能要等手势才恢复；等待一次，不为挂起的 AudioContext 轮询。
-            void ctx.resume().then(
-                () => spectrum === graph && refreshSpectrum(),
-                () => spectrum === graph && stopSpectrum(),
-            )
-        }
-    } catch {
-        stream?.getTracks().forEach((track) => track.stop())
-        void ctx?.close().catch(() => {})
-        captureFailed = true
-    }
-}
-
-function getBands(graph: Spectrum, count: number) {
-    let bands = graph.bands.get(count)
-    if (!bands) {
-        const bins = graph.data.length
-        const nyquist = graph.ctx.sampleRate / 2
-        const ratio = Math.min(12000, nyquist) / 40
-        bands = Array.from({ length: count }, (_, i) => {
-            const low = ((40 * Math.pow(ratio, i / count)) / nyquist) * bins
-            const high = ((40 * Math.pow(ratio, (i + 1) / count)) / nyquist) * bins
-            const start = Math.min(bins - 1, Math.floor(low))
-            return {
-                start,
-                end: Math.max(start + 1, Math.min(bins, Math.ceil(high))),
-                gain: 1 + (count > 1 ? i / (count - 1) : 0) * 0.9,
-            }
-        })
-        graph.bands.set(count, bands)
-        graph.levels.set(count, new Array<number>(count))
-    }
-    return bands
-}
-
-function sampleSpectrum() {
-    spectrumTimer = null
-    if (!canSample()) return stopSpectrum()
-    if (!spectrum) createSpectrum()
-    const graph = spectrum
-    if (!graph || graph.ctx.state !== "running") return
-    graph.analyser.getByteFrequencyData(graph.data)
-    // 每次取谱只读一次 FFT；相同条数的标题栏与列表行共用归一化结果。
-    for (const { count } of levelListeners) {
-        if (graph.bands.has(count)) continue
-        getBands(graph, count)
-    }
-    for (const [count, bands] of graph.bands) {
-        const levels = graph.levels.get(count)!
-        for (let i = 0; i < count; i++) {
-            const { start, end, gain } = bands[i]
-            let sum = 0
-            for (let bin = start; bin < end; bin++) sum += graph.data[bin]
-            levels[i] = Math.min(1, Math.pow((sum / (end - start) / 255) * gain, 1.15))
-        }
-    }
-    for (const { count, notify } of levelListeners) notify(graph.levels.get(count)!)
-    spectrumTimer = setTimeout(sampleSpectrum, LEVELS_INTERVAL)
-}
-
-function refreshSpectrum() {
-    if (!canSample()) return stopSpectrum()
-    const usingFx = Boolean(activeFxAnalyser())
-    if (spectrumTimer === null && (usingFx || (!captureFailed && captureAttempts < 4)))
-        sampleSpectrum()
-}
+const audioSpectrum = createAudioSpectrum({
+    getAudio: () => audio,
+    getCurrentAudioSrc: () => currentAudioSrc,
+    isCorsRetried: () => corsRetried,
+    getFxAnalyser: () => (isElementInEqualizerGraph(audio) ? getEqualizerAnalyser() : null),
+})
 
 export function subscribeAudioLevels(bars: number, notify: LevelListener) {
-    const listener = { count: Math.max(1, Math.min(32, Math.floor(bars) || 1)), notify }
-    levelListeners.add(listener)
-    captureAttempts = 0
-    refreshSpectrum()
-    return () => {
-        levelListeners.delete(listener)
-        if (!levelListeners.size) stopSpectrum()
-    }
+    return audioSpectrum.subscribe(bars, notify)
 }
-
 // ── 均衡器 / 输出设备 ──
 
 let outputDeviceId = "default"
@@ -342,54 +153,11 @@ export async function setAudioOutputDevice(deviceId: string): Promise<void> {
 }
 
 onEqualizerGraphChange(() => {
-    stopSpectrum()
-    captureFailed = false
-    captureAttempts = 0
+    audioSpectrum.stopSpectrum()
+    audioSpectrum.resetCaptureState()
     syncEqualizerConnection()
-    refreshSpectrum()
+    audioSpectrum.refreshSpectrum()
 })
-
-// ── 音质等级 ──
-
-export interface QualityOption {
-    value: PlayerState["quality"]
-    label: string
-    desc: string
-    vip?: VipLevel
-}
-
-// 音质由码率/封装区分，vip 字段标记该档位所需的最低会员等级（文案与网易云官方一致）
-export const QUALITY_OPTIONS: QualityOption[] = [
-    { value: "standard", label: "标准", desc: "128K" },
-    { value: "higher", label: "较高", desc: "192K" },
-    { value: "exhigh", label: "极高", desc: "320K" },
-    { value: "lossless", label: "无损", desc: "FLAC", vip: "vip" },
-    { value: "hires", label: "高清臻音", desc: "Hi-Res", vip: "svip" },
-    { value: "jymaster", label: "超清母带", desc: "母带", vip: "svip" },
-]
-
-export function qualityIndex(q: PlayerState["quality"]): number {
-    return QUALITY_OPTIONS.findIndex((o) => o.value === q)
-}
-
-// 各会员等级可用的最高音质
-const VIP_QUALITY_LIMIT: Record<VipLevel, PlayerState["quality"]> = {
-    none: "exhigh",
-    vip: "lossless",
-    svip: "jymaster",
-}
-
-function parseProviderLyrics(
-    res: {
-        lrc?: string
-        tlyric?: string
-        yrc?: string
-        ytlyric?: string
-    } | null,
-): LyricLine[] {
-    if (!res) return []
-    return parseLyrics(res.lrc ?? "", res.tlyric, res.yrc, res.ytlyric)
-}
 
 function songTrack(song: SearchSong): Track {
     return {
@@ -403,6 +171,24 @@ function songTrack(song: SearchSong): Track {
     }
 }
 
+const playerLyrics = createPlayerLyrics({
+    getCurrentSong: () => player.currentSong,
+    setOffset: (offset) => {
+        player.lyricOffset = offset
+    },
+    setLyrics: (lyrics) => {
+        player.lyrics = lyrics
+    },
+    syncLyricIndex: (force) => syncLyricIndex(force),
+    songTrack,
+    songKey,
+})
+const { parseProviderLyrics, loadLyricOffsetFor } = playerLyrics
+export const setLyricOffset = playerLyrics.setLyricOffset
+export const searchLyricCandidates = playerLyrics.searchLyricCandidates
+export const useLyricsCandidate = playerLyrics.useLyricsCandidate
+export const restoreDefaultLyrics = playerLyrics.restoreDefaultLyrics
+export const hasCustomLyrics = playerLyrics.hasCustomLyrics
 // 已探测过可用音质的歌曲缓存（曲目键 → 可用最高档位），避免反复降级请求
 const qualityFallbackCache = new Map<string, PlayerState["quality"]>()
 
@@ -548,126 +334,6 @@ function popPreviousIndex(): number {
         if (idx !== -1) return idx
     }
     return -1
-}
-
-// ── 歌词偏移持久化（按歌曲键保存在本地配置） ──
-const LYRIC_OFFSET_LIMIT = 15
-let lyricOffsets: Record<string, number> | null = null
-let lyricOffsetsLoading: Promise<Record<string, number>> | null = null
-
-async function ensureLyricOffsets(): Promise<Record<string, number>> {
-    if (lyricOffsets) return lyricOffsets
-    if (lyricOffsetsLoading) return lyricOffsetsLoading
-    const loading = (async () => {
-        try {
-            const config = await loadConfig()
-            const raw = config.lyricOffsets
-            const next: Record<string, number> = {}
-            if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-                for (const [key, value] of Object.entries(raw)) {
-                    if (typeof value === "number" && Number.isFinite(value)) next[key] = value
-                }
-            }
-            lyricOffsets = next
-        } catch {
-            lyricOffsets = {}
-        }
-        return lyricOffsets ?? {}
-    })().finally(() => {
-        lyricOffsetsLoading = null
-    })
-    lyricOffsetsLoading = loading
-    return loading
-}
-
-async function loadLyricOffsetFor(song: SearchSong) {
-    const key = songKey(song)
-    const offsets = await ensureLyricOffsets()
-    if (player.currentSong && songKey(player.currentSong) === key) {
-        const value = offsets[key]
-        player.lyricOffset = typeof value === "number" ? value : 0
-        syncLyricIndex(true)
-    }
-}
-
-/** 调整当前歌曲的歌词时间偏移：正数延后、负数提前，范围 ±15 秒。 */
-export async function setLyricOffset(offset: number) {
-    const song = player.currentSong
-    if (!song || !Number.isFinite(offset)) return
-    const rounded =
-        Math.round(Math.min(LYRIC_OFFSET_LIMIT, Math.max(-LYRIC_OFFSET_LIMIT, offset)) * 10) / 10
-    player.lyricOffset = rounded
-    syncLyricIndex(true)
-    const key = songKey(song)
-    await ensureLyricOffsets()
-    const next = { ...(lyricOffsets ?? {}) }
-    if (Math.abs(rounded) < 0.05) delete next[key]
-    else next[key] = rounded
-    lyricOffsets = next
-    try {
-        await saveConfig("lyricOffsets", next)
-    } catch {
-        // 保存失败时仍保留本次会话内的校准值
-    }
-}
-
-// ── 歌词手动匹配（重选歌词来源） ──
-
-let lyricSourceKey = ""
-
-/** 为当前歌曲重新搜歌词候选（复用当前默认 Provider 的搜索能力）。 */
-export async function searchLyricCandidates(keywords: string, limit = 8): Promise<Track[]> {
-    const keyword = keywords.trim()
-    if (!keyword) return []
-    const providers = await musicService.providers()
-    if (!providers.length) return []
-    let preferred = ""
-    try {
-        preferred = (await loadConfig()).defaultProviderId
-    } catch {
-        preferred = ""
-    }
-    const providerId = providers.some((provider) => provider.id === preferred)
-        ? preferred
-        : (providers.find((provider) => provider.id === NETEASE_PROVIDER_ID)?.id ?? providers[0].id)
-    return musicService.searchLyric(providerId, keyword, limit)
-}
-
-/** 使用候选曲目的歌词替换当前歌曲歌词，并写入本地缓存。 */
-export async function useLyricsCandidate(candidate: Track): Promise<boolean> {
-    const song = player.currentSong
-    if (!song) return false
-    const key = songKey(song)
-    const res = await musicService.lyric(candidate)
-    const lyrics = parseProviderLyrics(res)
-    if (!lyrics.length) return false
-    lyricSourceKey = key
-    setCachedLyrics(key, lyrics)
-    if (player.currentSong && songKey(player.currentSong) === key) {
-        player.lyrics = lyrics
-        syncLyricIndex(true)
-    }
-    return true
-}
-
-/** 放弃手动匹配，重新从歌曲自身 Provider 拉取歌词。 */
-export async function restoreDefaultLyrics(): Promise<void> {
-    const song = player.currentSong
-    if (!song) return
-    const key = songKey(song)
-    lyricSourceKey = ""
-    deleteCachedLyrics(key)
-    const res = await musicService.lyric(songTrack(song)).catch(() => null)
-    if (player.currentSong && songKey(player.currentSong) === key) {
-        const lyrics = parseProviderLyrics(res)
-        if (lyrics.length) setCachedLyrics(key, lyrics)
-        player.lyrics = lyrics
-        syncLyricIndex(true)
-    }
-}
-
-export function hasCustomLyrics(): boolean {
-    return Boolean(player.currentSong && lyricSourceKey === songKey(player.currentSong))
 }
 
 let plannedNextIndex = -1
@@ -932,24 +598,13 @@ function syncMediaPosition(position: number, state?: { isPlaying?: boolean; dura
 
 // ── 交叉淡入淡出 ──
 
-interface CrossfadeState {
-    idx: number
-    song: SearchSong
-    url: string
-    quality: PlayerState["quality"]
-    lyrics: LyricLine[]
-    startedAt: number
-    durationMs: number
-    progress: number
-    timer: ReturnType<typeof setInterval> | null
-    fromPreloaded: boolean
-}
-
 let crossfadeSeconds = 0
 let crossfadePreparing = false
-let crossfade: CrossfadeState | null = null
-const fadeAudio = new Audio()
-fadeAudio.preload = "auto"
+
+const crossfadeEngine = createCrossfadeEngine({
+    getAudio: () => audio,
+    getVolume: () => player.volume,
+})
 
 export function applyCrossfadeSeconds(seconds: number) {
     const parsed = Number(seconds)
@@ -961,45 +616,17 @@ export function getCrossfadeSeconds(): number {
     return crossfadeSeconds
 }
 
-function setCrossfadeProgress(p: number) {
-    const active = crossfade
-    if (!active) return
-    const clamped = Math.min(1, Math.max(0, p))
-    active.progress = clamped
-    const base = player.volume
-    audio.volume = base * Math.cos((clamped * Math.PI) / 2)
-    fadeAudio.volume = base * Math.sin((clamped * Math.PI) / 2)
-}
-
 function syncAudioVolume() {
-    if (crossfade) {
-        setCrossfadeProgress(crossfade.progress)
-        return
-    }
-    audio.volume = player.volume
-}
-
-function stopFadeAudio() {
-    fadeAudio.pause()
-    fadeAudio.removeAttribute("src")
-    fadeAudio.load()
+    crossfadeEngine.setVolume()
 }
 
 function cancelCrossfade() {
     crossfadePreparing = false
-    const active = crossfade
-    if (!active) {
-        if (audio.volume !== player.volume) audio.volume = player.volume
-        return
-    }
-    if (active.timer !== null) clearInterval(active.timer)
-    crossfade = null
-    stopFadeAudio()
-    audio.volume = player.volume
+    crossfadeEngine.cancel()
 }
 
 function maybeStartCrossfade() {
-    if (crossfade || crossfadePreparing || crossfadeSeconds <= 0) return
+    if (crossfadeEngine.isActive() || crossfadePreparing || crossfadeSeconds <= 0) return
     if (player.repeatMode === "one") return
     if (audio.paused || audio.ended || audio.seeking || !hasSelectedSource() || !lastPlayedSong)
         return
@@ -1020,19 +647,14 @@ function maybeStartCrossfade() {
 
 async function beginCrossfade(idx: number, song: SearchSong) {
     const key = songKey(song)
-    let resolved: {
-        url: string
-        quality: PlayerState["quality"]
-        lyrics: LyricLine[]
-        fromPreloaded: boolean
-    }
+    const currentQuality = player.quality
+    let resolved: { url: string; quality: PlayerState["quality"]; lyrics: LyricLine[] }
     try {
-        if (preloaded?.songKey === key && preloaded.prefQuality === player.quality) {
+        if (preloaded?.songKey === key && preloaded.prefQuality === currentQuality) {
             resolved = {
                 url: preloaded.url,
                 quality: preloaded.quality,
                 lyrics: preloaded.lyrics,
-                fromPreloaded: true,
             }
         } else {
             const res = await fetchSongUrl(song)
@@ -1040,7 +662,6 @@ async function beginCrossfade(idx: number, song: SearchSong) {
                 url: res.url ?? "",
                 quality: res.quality,
                 lyrics: getCachedLyrics(key) ?? [],
-                fromPreloaded: false,
             }
         }
     } catch {
@@ -1051,89 +672,60 @@ async function beginCrossfade(idx: number, song: SearchSong) {
     crossfadePreparing = false
     if (!resolved.url || audio.paused || audio.ended || !hasSelectedSource() || !lastPlayedSong)
         return
-    const { url, quality, lyrics, fromPreloaded } = resolved
+    const { url, quality, lyrics } = resolved
     const remainingMs = Math.max(0, player.duration - audio.currentTime) * 1000
     const fadeMs = Math.min(crossfadeSeconds * 1000, remainingMs)
     if (fadeMs < 500) return
-    if (audio.crossOrigin === "anonymous") fadeAudio.crossOrigin = "anonymous"
-    else fadeAudio.removeAttribute("crossorigin")
-    if (isElementInEqualizerGraph(audio) && getEqualizerAnalyser()) {
-        connectElementToEqualizer(fadeAudio)
-    }
-    fadeAudio.src = url
-    fadeAudio.currentTime = 0
-    fadeAudio.volume = 0
-    const next: CrossfadeState = {
-        idx,
-        song,
+    crossfadeEngine.start({
         url,
-        quality,
-        lyrics,
-        startedAt: nowMs(),
         durationMs: fadeMs,
-        progress: 0,
-        timer: null,
-        fromPreloaded,
-    }
-    crossfade = next
-    setCrossfadeProgress(0)
-    next.timer = setInterval(tickCrossfade, 50)
-    void fadeAudio.play().catch(() => {
-        if (crossfade === next) cancelCrossfade()
+        crossOrigin: audio.crossOrigin,
+        connectEqualizer: (el) => {
+            if (isElementInEqualizerGraph(audio) && getEqualizerAnalyser()) {
+                connectElementToEqualizer(el)
+            }
+        },
+        onComplete: (elapsedSeconds) => {
+            finishCrossfade(idx, song, url, quality, lyrics, elapsedSeconds)
+        },
+        onFailed: () => cancelCrossfade(),
     })
-    tickCrossfade()
 }
 
-function tickCrossfade() {
-    const active = crossfade
-    if (!active) return
-    if (audio.ended) {
-        finishCrossfade(active)
-        return
-    }
-    const p = (nowMs() - active.startedAt) / active.durationMs
-    if (p >= 1) {
-        finishCrossfade(active)
-        return
-    }
-    setCrossfadeProgress(p)
-}
-
-function finishCrossfade(active: CrossfadeState) {
-    if (crossfade !== active) return
-    if (active.timer !== null) clearInterval(active.timer)
-    crossfade = null
-    const fadeTime = Number.isFinite(fadeAudio.currentTime)
-        ? fadeAudio.currentTime
-        : active.durationMs / 1000
-    const duration = active.song.dt > 0 ? active.song.dt / 1000 : fadeTime
+function finishCrossfade(
+    idx: number,
+    song: SearchSong,
+    url: string,
+    quality: PlayerState["quality"],
+    lyrics: LyricLine[],
+    fadeTime: number,
+) {
+    const duration = song.dt > 0 ? song.dt / 1000 : fadeTime
     const seekTo = clampTime(fadeTime, duration)
-    stopFadeAudio()
     audio.volume = player.volume
     const prevSong = player.currentSong
-    if (prevSong && songKey(prevSong) !== songKey(active.song)) pushBackStack(prevSong)
-    player.queueIndex = active.idx
-    player.currentSong = active.song
+    if (prevSong && songKey(prevSong) !== songKey(song)) pushBackStack(prevSong)
+    player.queueIndex = idx
+    player.currentSong = song
     preloaded = null
     preloadFailedKey = ""
-    playedShuffleIds.add(songKey(active.song))
+    playedShuffleIds.add(songKey(song))
     invalidatePlan()
     audioRetryKey = ""
     const seq = ++loadSeq
     player.loading = false
-    activateTrack(active.song, active.url, active.quality, seekTo, active.lyrics)
-    if (active.lyrics.length === 0) {
-        const key = songKey(active.song)
+    activateTrack(song, url, quality, seekTo, lyrics)
+    if (lyrics.length === 0) {
+        const key = songKey(song)
         const cached = getCachedLyrics(key)
         if (cached) {
             player.lyrics = cached
             syncLyricIndex(true)
         } else {
-            void fetchLyricsFor(active.song, seq)
+            void fetchLyricsFor(song, seq)
         }
     }
 }
-
 async function fetchLyricsFor(song: SearchSong, seq: number) {
     const key = songKey(song)
     const lyricRes = await musicService.lyric(songTrack(song)).catch(() => null)
@@ -1204,21 +796,21 @@ function onAudioPlay() {
 }
 
 function onAudioPlaying() {
-    refreshSpectrum()
+    audioSpectrum.refreshSpectrum()
 }
 
 function onAudioWaiting() {
-    stopSpectrum()
+    audioSpectrum.stopSpectrum()
 }
 
 function onAudioPause() {
     if (!audio.paused) return // 上一音源的 pause 事件可能已经排队
-    if (audio.ended && crossfade) return // 正常播完交由 ended 完成交叉淡入淡出
+    if (audio.ended && crossfadeEngine.isActive()) return // 正常播完交由 ended 完成交叉淡入淡出
     player.playing = false
     emitPlayerEvent({ type: "pause", song: lastPlayedSong })
-    stopSpectrum()
+    audioSpectrum.stopSpectrum()
     publishProgress(true)
-    if (!audio.ended && crossfade) cancelCrossfade()
+    if (!audio.ended && crossfadeEngine.isActive()) cancelCrossfade()
     if (!lastPlayedSong || !currentAudioSrc) return
     syncMediaPosition(audio.currentTime, { isPlaying: false })
     if (hasSelectedSource()) persistPosition(true)
@@ -1226,18 +818,18 @@ function onAudioPause() {
 
 function onAudioEnded() {
     if (!audio.ended) return
-    if (crossfade) {
-        finishCrossfade(crossfade)
+    if (crossfadeEngine.isActive()) {
+        crossfadeEngine.finishNow()
         return
     }
     player.playing = false
-    stopSpectrum()
+    audioSpectrum.stopSpectrum()
     publishProgress(true)
     next()
 }
 
 function onAudioError() {
-    if (crossfade) cancelCrossfade()
+    if (crossfadeEngine.isActive() || crossfadePreparing) cancelCrossfade()
     // CORS 模式的媒体加载失败（常见于不返回 ACAO 的第三方源）：自动去掉 crossOrigin
     // 重载同一地址，宁可没有频谱也不能没声音；每个源只降级一次。
     const failedSrc = audio.src
@@ -1248,7 +840,7 @@ function onAudioError() {
         audio.crossOrigin === "anonymous"
     ) {
         corsRetried = true
-        stopSpectrum()
+        audioSpectrum.stopSpectrum()
         pendingSeek = selectedTime()
         if (isElementInEqualizerGraph(audio)) {
             // 已绑定 Web Audio 的元素去掉 crossOrigin 后会静音，重建未绑定元素并临时旁路均衡器。
@@ -1262,7 +854,7 @@ function onAudioError() {
         void audio.play().catch(() => {})
         return
     }
-    stopSpectrum()
+    audioSpectrum.stopSpectrum()
     const song = lastPlayedSong
     if (
         song &&
@@ -1331,7 +923,7 @@ attachAudioListeners(audio)
 
 document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
-        stopSpectrum()
+        audioSpectrum.stopSpectrum()
         if (
             saveTimer !== null ||
             seekSaveTimer !== null ||
@@ -1341,7 +933,7 @@ document.addEventListener("visibilitychange", () => {
         }
     } else {
         publishProgress(true)
-        refreshSpectrum()
+        audioSpectrum.refreshSpectrum()
     }
 })
 window.addEventListener("pagehide", () => {
@@ -1368,17 +960,14 @@ function activateTrack(
     seekTo: number,
     lyrics: LyricLine[] = [],
 ) {
-    stopSpectrum()
+    audioSpectrum.stopSpectrum()
     cancelCrossfade()
-    captureFailed = false
-    captureAttempts = 0
+    audioSpectrum.resetCaptureState()
     corsRetried = false
     eqCorsWarnedFor = ""
     syncAudioVolume()
     const needsCors = Boolean(
-        (captureStream && AudioContextCtor) ||
-        isElementInEqualizerGraph(audio) ||
-        equalizer.enabled,
+        audioSpectrum.supportsCapture() || isElementInEqualizerGraph(audio) || equalizer.enabled,
     )
     if (needsCors) audio.crossOrigin = "anonymous"
     else audio.removeAttribute("crossorigin")
@@ -1634,7 +1223,7 @@ export function prev() {
 
 export function seek(time: number) {
     if (!player.currentSong || !Number.isFinite(time)) return
-    if (crossfade) cancelCrossfade()
+    if (crossfadeEngine.isActive() || crossfadePreparing) cancelCrossfade()
     const position = clampTime(time)
     if (!currentAudioSrc) {
         resumeTime = position
@@ -1701,15 +1290,6 @@ export function cyclePlayMode() {
         player.repeatMode = "none"
     }
     invalidatePlan()
-}
-
-export type PlayMode = "sequence" | "all" | "one" | "shuffle"
-
-export const PLAY_MODE_LABEL: Record<PlayMode, string> = {
-    sequence: "顺序播放",
-    all: "列表循环",
-    one: "单曲循环",
-    shuffle: "随机播放",
 }
 
 /** 当前播放模式（顺序 → 列表循环 → 单曲循环 → 随机 循环切换） */
@@ -1786,7 +1366,7 @@ export function clearQueue() {
     if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
     seekSaveTimer = null
     audio.pause()
-    stopSpectrum()
+    audioSpectrum.stopSpectrum()
     audio.removeAttribute("crossorigin")
     currentAudioSrc = ""
     audio.removeAttribute("src")

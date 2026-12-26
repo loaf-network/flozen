@@ -1,44 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch, type Component } from "vue"
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import {
-    CornerDownLeft,
-    Home,
-    Info,
-    Layers,
-    Captions,
-    ListMusic,
-    Monitor,
-    Moon,
-    Music2,
-    Palette,
-    Pause,
-    Play,
-    Puzzle,
-    Rows3,
-    Rows4,
-    Search,
-    Settings,
-    SkipBack,
-    SkipForward,
-    Square,
-    Sun,
-    Zap,
-    ZapOff,
-} from "@lucide/vue"
+import { ListMusic, Music2, Pause, Play, Puzzle, Search, SkipBack, SkipForward } from "@lucide/vue"
 import { toast } from "vue-sonner"
 import type { SearchSong } from "@/lib/api"
 import { musicService, trackToSearchSong } from "@/lib/providers"
 import {
-    ACCENTS,
     getAppearance,
     getThemeSync,
     loadConfig,
-    setAccent,
-    setDensity,
-    setGlass,
-    setMotion,
-    setTheme,
     type AccentId,
     type Density,
     type ThemeMode,
@@ -47,65 +17,18 @@ import { next, play, playHistory, playQueue, player, prev, toggle } from "@/lib/
 import { trackCover } from "@/lib/covers"
 import { trackKey } from "@/lib/providers"
 import { webUiManager, type WebPluginCommand } from "@/lib/plugins"
-import AppCover from "@/components/kit/AppCover.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
+import CommandPaletteItem from "./CommandPaletteItem.vue"
+import {
+    NAV_DEFS,
+    createBuiltInDefs,
+    type BuiltInDef,
+    type PaletteOption,
+    type PaletteSection,
+} from "./commandPaletteData"
 
 const props = defineProps<{ returnFocus: HTMLElement | null }>()
 const open = defineModel<boolean>({ default: false })
-
-/** 外观快捷设置定义（主题 / 材质 / 动效 / 密度 / 强调色） */
-interface BuiltInDef {
-    id: string
-    title: string
-    description: string
-    icon: Component
-    keywords: string[]
-    active: () => boolean
-    /** 执行成功后的无障碍播报文案 */
-    done: string
-    /** 强调色色板：按当前亮暗解析实际颜色 */
-    swatch?: () => string
-    run: () => Promise<void> | void
-}
-
-/** 快速导航目标 */
-interface NavDef {
-    id: string
-    title: string
-    description: string
-    icon: Component
-    to: string
-    routeNames: string[]
-    keywords: string[]
-    /** 仅当存在当前歌曲时展示（正在播放页） */
-    onlyWithSong?: boolean
-}
-
-type OptionKind = "song" | "nav" | "builtin" | "plugin"
-
-interface PaletteOption {
-    key: string
-    kind: OptionKind
-    title: string
-    subtitle: string
-    icon: Component
-    cover?: string
-    coverAlt?: string
-    swatch?: string
-    /** 命令项暴露给测试 / Agent 的 data-cmd 标识 */
-    cmd?: string
-    keywords?: string[]
-    active?: boolean
-    run: () => Promise<void> | void
-}
-
-interface PaletteSection {
-    key: string
-    label: string
-    /** 该分组首项在扁平列表中的下标 */
-    start: number
-    options: PaletteOption[]
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -164,194 +87,7 @@ function notifyAppearance() {
     )
 }
 
-const navDefs: NavDef[] = [
-    {
-        id: "nav-home",
-        title: "首页",
-        description: "发现与推荐",
-        icon: Home,
-        to: "/app",
-        routeNames: ["home"],
-        keywords: ["首页", "主页", "推荐", "home"],
-    },
-    {
-        id: "nav-search",
-        title: "搜索",
-        description: "搜索歌曲、歌手、专辑",
-        icon: Search,
-        to: "/app/search",
-        routeNames: ["search"],
-        keywords: ["搜索", "查找", "search"],
-    },
-    {
-        id: "nav-playlists",
-        title: "歌单",
-        description: "浏览与管理我的歌单",
-        icon: ListMusic,
-        to: "/app/playlists",
-        routeNames: ["playlists", "playlist-detail"],
-        keywords: ["歌单", "音乐库", "playlist", "library"],
-    },
-    {
-        id: "nav-settings",
-        title: "设置",
-        description: "外观、隐私、工具箱与账号",
-        icon: Settings,
-        to: "/app/settings",
-        routeNames: ["settings"],
-        keywords: ["设置", "偏好", "settings", "preferences"],
-    },
-    {
-        id: "nav-appearance",
-        title: "外观设置",
-        description: "主题、强调色、材质与自定义样式",
-        icon: Palette,
-        to: "/app/settings/appearance",
-        routeNames: ["settings-appearance"],
-        keywords: ["外观", "外观设置", "appearance"],
-    },
-    {
-        id: "nav-plugins",
-        title: "插件",
-        description: "已安装插件与插件命令",
-        icon: Puzzle,
-        to: "/app/settings/plugins",
-        routeNames: ["settings-plugins"],
-        keywords: ["插件", "扩展", "plugins"],
-    },
-    {
-        id: "nav-taskbar-lyrics",
-        title: "任务栏歌词",
-        description: "Windows 11 任务栏歌词显示设置",
-        icon: Captions,
-        to: "/app/settings/taskbar-lyrics",
-        routeNames: ["settings-taskbar-lyrics"],
-        keywords: ["任务栏歌词", "桌面歌词", "歌词", "taskbar"],
-    },
-    {
-        id: "nav-about",
-        title: "关于",
-        description: "版本与开源信息",
-        icon: Info,
-        to: "/app/settings/about",
-        routeNames: ["settings-about"],
-        keywords: ["关于", "版本", "about"],
-    },
-    {
-        id: "nav-player",
-        title: "正在播放",
-        description: "全屏歌词与播放控制",
-        icon: Music2,
-        to: "/player",
-        routeNames: ["player"],
-        keywords: ["正在播放", "播放页", "歌词", "player"],
-        onlyWithSong: true,
-    },
-]
-
-const builtInDefs: BuiltInDef[] = [
-    {
-        id: "theme-light",
-        title: "主题：亮色",
-        description: "始终使用亮色界面",
-        icon: Sun,
-        keywords: ["主题", "亮色", "浅色", "theme", "light", "外观"],
-        active: () => themeMode.value === "light",
-        done: "主题已切换为亮色",
-        run: () => setTheme("light"),
-    },
-    {
-        id: "theme-dark",
-        title: "主题：暗色",
-        description: "始终使用暗色界面",
-        icon: Moon,
-        keywords: ["主题", "暗色", "深色", "theme", "dark", "外观"],
-        active: () => themeMode.value === "dark",
-        done: "主题已切换为暗色",
-        run: () => setTheme("dark"),
-    },
-    {
-        id: "theme-auto",
-        title: "主题：跟随系统",
-        description: "随系统外观自动切换亮暗",
-        icon: Monitor,
-        keywords: ["主题", "跟随系统", "自动", "theme", "auto", "外观"],
-        active: () => themeMode.value === "auto",
-        done: "主题已切换为跟随系统",
-        run: () => setTheme("auto"),
-    },
-    {
-        id: "glass-on",
-        title: "材质：液态玻璃",
-        description: "开启液态玻璃材质效果",
-        icon: Layers,
-        keywords: ["材质", "玻璃", "液态", "开启", "glass", "liquid", "on", "外观"],
-        active: () => glass.value,
-        done: "液态玻璃已开启",
-        run: () => setGlass(true),
-    },
-    {
-        id: "glass-off",
-        title: "材质：关闭",
-        description: "关闭材质效果，使用实色台面",
-        icon: Square,
-        keywords: ["材质", "玻璃", "关闭", "实色", "glass", "off", "外观"],
-        active: () => !glass.value,
-        done: "材质效果已关闭",
-        run: () => setGlass(false),
-    },
-    {
-        id: "motion-on",
-        title: "动效：开启",
-        description: "启用界面过渡与微动效",
-        icon: Zap,
-        keywords: ["动效", "动画", "开启", "motion", "on", "外观"],
-        active: () => motion.value,
-        done: "界面动效已开启",
-        run: () => setMotion(true),
-    },
-    {
-        id: "motion-off",
-        title: "动效：关闭",
-        description: "关闭界面过渡与动效",
-        icon: ZapOff,
-        keywords: ["动效", "动画", "关闭", "motion", "off", "外观"],
-        active: () => !motion.value,
-        done: "界面动效已关闭",
-        run: () => setMotion(false),
-    },
-    {
-        id: "density-comfortable",
-        title: "信息密度：舒适",
-        description: "更宽松的间距与行高",
-        icon: Rows3,
-        keywords: ["密度", "信息密度", "舒适", "标准", "density", "comfortable", "外观"],
-        active: () => density.value === "comfortable",
-        done: "信息密度已切换为舒适",
-        run: () => setDensity("comfortable"),
-    },
-    {
-        id: "density-compact",
-        title: "信息密度：紧凑",
-        description: "更紧凑的列表与间距",
-        icon: Rows4,
-        keywords: ["密度", "信息密度", "紧凑", "density", "compact", "外观"],
-        active: () => density.value === "compact",
-        done: "信息密度已切换为紧凑",
-        run: () => setDensity("compact"),
-    },
-    ...(Object.keys(ACCENTS) as AccentId[]).map<BuiltInDef>((id) => ({
-        id: `accent-${id}`,
-        title: `强调色：${ACCENTS[id].label}`,
-        description: "切换界面强调色",
-        icon: Palette,
-        keywords: ["强调色", "主题色", "accent", id],
-        active: () => accent.value === id,
-        done: `强调色已切换为${ACCENTS[id].label}`,
-        swatch: () => ACCENTS[id][isDarkTheme() ? "dark" : "light"],
-        run: () => setAccent(id),
-    })),
-]
+const builtInDefs = createBuiltInDefs({ themeMode, accent, glass, motion, density }, isDarkTheme)
 
 const items = computed<SearchSong[]>(() =>
     query.value.trim() ? results.value : playHistory.slice(0, 5).map((entry) => entry.song),
@@ -446,8 +182,9 @@ const sections = computed<PaletteSection[]>(() => {
         start += options.length
     }
 
-    const navOptions: PaletteOption[] = navDefs
-        .filter((nav) => !nav.onlyWithSong || Boolean(player.currentSong))
+    const navOptions: PaletteOption[] = NAV_DEFS.filter(
+        (nav) => !nav.onlyWithSong || Boolean(player.currentSong),
+    )
         .filter((nav) => matches([nav.title, nav.description, ...nav.keywords]))
         .map((nav) => ({
             key: nav.id,
@@ -794,63 +531,15 @@ onBeforeUnmount(() => window.clearTimeout(timer))
                         >
                             <p class="cmdk-label" aria-hidden="true">{{ section.label }}</p>
 
-                            <button
+                            <CommandPaletteItem
                                 v-for="(option, i) in section.options"
-                                :id="`cmdk-opt-${section.start + i}`"
                                 :key="option.key"
-                                :data-cmd="option.cmd"
-                                :data-cmd-index="section.start + i"
-                                :data-kind="option.kind"
-                                type="button"
-                                role="option"
-                                :aria-selected="section.start + i === activeIndex"
-                                tabindex="-1"
-                                class="cmdk-item"
-                                :class="{ 'is-cursor': section.start + i === activeIndex }"
-                                @mousemove="cursor = section.start + i"
-                                @focus="cursor = section.start + i"
-                                @mousedown.prevent
-                                @click="execute(option)"
-                            >
-                                <AppCover
-                                    v-if="option.kind === 'song'"
-                                    :src="option.cover"
-                                    :alt="option.coverAlt ?? ''"
-                                    rounded="xs"
-                                    class="cmdk-cover"
-                                />
-                                <span v-else class="cmdk-glyph">
-                                    <span
-                                        v-if="option.swatch"
-                                        class="cmdk-swatch"
-                                        :style="{ background: option.swatch }"
-                                        aria-hidden="true"
-                                    />
-                                    <component
-                                        v-else
-                                        :is="option.icon"
-                                        :size="16"
-                                        :stroke-width="1.7"
-                                        aria-hidden="true"
-                                    />
-                                </span>
-
-                                <span class="cmdk-item-main">
-                                    <span class="cmdk-item-title">{{ option.title }}</span>
-                                    <span v-if="option.subtitle" class="cmdk-item-sub">
-                                        {{ option.subtitle }}
-                                    </span>
-                                </span>
-
-                                <span v-if="option.active" class="cmdk-current">当前</span>
-                                <CornerDownLeft
-                                    v-if="section.start + i === activeIndex"
-                                    :size="13"
-                                    :stroke-width="1.7"
-                                    class="shrink-0 text-subtle"
-                                    aria-hidden="true"
-                                />
-                            </button>
+                                :option="option"
+                                :index="section.start + i"
+                                :active="section.start + i === activeIndex"
+                                @hover="cursor = $event"
+                                @select="execute"
+                            />
                         </div>
                     </div>
 
@@ -942,107 +631,6 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 
 .cmdk-group:first-child .cmdk-label {
     padding-top: 4px;
-}
-
-.cmdk-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 36px;
-    padding: 4px 8px;
-    border-radius: 8px;
-    text-align: left;
-    color: var(--fg);
-    transition:
-        background-color var(--dur-1) var(--ease-out),
-        box-shadow var(--dur-1) var(--ease-out);
-}
-
-.cmdk-item:hover:not(.is-cursor) {
-    background: var(--surface-hover);
-}
-
-.cmdk-item.is-cursor {
-    background: var(--accent-soft);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent);
-}
-
-.cmdk-cover {
-    width: 28px;
-    height: 28px;
-    flex-shrink: 0;
-    border-radius: 7px;
-}
-
-.cmdk-glyph {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    flex-shrink: 0;
-    color: var(--fg-2);
-}
-
-.cmdk-swatch {
-    width: 13px;
-    height: 13px;
-    border-radius: 999px;
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 18%, transparent);
-}
-
-.cmdk-item-main {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    align-items: baseline;
-    gap: 8px;
-}
-
-.cmdk-item-title,
-.cmdk-item-sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.cmdk-item-title {
-    flex-shrink: 0;
-    max-width: 100%;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 18px;
-    color: var(--fg);
-}
-
-.cmdk-item-sub {
-    min-width: 0;
-    flex: 1;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--fg-3);
-}
-
-.cmdk-item.is-cursor .cmdk-item-sub {
-    color: var(--fg-2);
-}
-
-.cmdk-current {
-    display: inline-flex;
-    align-items: center;
-    height: 18px;
-    flex-shrink: 0;
-    padding: 0 6px;
-    border-radius: 5px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1;
-}
-
-.cmdk-item.is-cursor .cmdk-current {
-    background: color-mix(in oklab, var(--accent) 18%, transparent);
 }
 
 .cmdk-empty {
