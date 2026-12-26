@@ -30,7 +30,6 @@ import {
     listeningStatsSettings,
 } from "@/lib/listeningStats"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
-import AppButton from "@/components/kit/AppButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
 
@@ -261,21 +260,16 @@ function openPlaylist(id: number) {
                     v-if="showListeningTime && !props.collapsed"
                     :content="`${todayListeningLabel}，打开听歌统计`"
                 >
-                    <AppButton
-                        variant="ghost"
+                    <AppIconButton
+                        :label="`${todayListeningLabel}，打开听歌统计`"
                         size="sm"
                         class="listening-pill"
-                        :class="onListeningStats && 'is-active'"
-                        :aria-label="`${todayListeningLabel}，打开听歌统计`"
+                        :active="onListeningStats"
                         :aria-current="onListeningStats ? 'page' : undefined"
                         @click="router.push('/app/settings/listening-stats')"
                     >
-                        <template #icon>
-                            <Headphones :size="13" aria-hidden="true" />
-                        </template>
-                        今日 {{ formatListeningDuration(getTodayListeningSeconds()) }} · 完整听歌
-                        {{ getTodayCompletedCount() }} 次
-                    </AppButton>
+                        <Headphones :size="15" aria-hidden="true" />
+                    </AppIconButton>
                 </AppTooltip>
 
                 <AppTooltip v-if="!props.collapsed" content="设置">
@@ -519,31 +513,6 @@ function openPlaylist(id: number) {
 
 .account:hover {
     background: color-mix(in oklab, var(--fg) 6%, transparent);
-}
-
-.listening-pill {
-    flex-shrink: 0;
-    height: 24px;
-    padding: 0 7px;
-    gap: 4px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    color: var(--fg-3);
-}
-
-.listening-pill:hover {
-    color: var(--fg);
-}
-
-.listening-pill.is-active,
-.listening-pill.is-active:hover {
-    background: var(--accent-soft);
-    color: var(--fg);
-}
-
-.listening-pill.is-active :deep(svg) {
-    color: var(--accent);
 }
 
 .account--collapsed {

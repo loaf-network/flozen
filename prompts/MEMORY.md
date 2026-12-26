@@ -401,3 +401,7 @@ src-tauri/
 - 用户澄清：听歌时长与完整听歌次数互相独立，只删「按歌曲统计」。已恢复 `listeningStats.daily` 秒数、`formatListeningDuration`、1s `tick` 时长累计和 `stopPlayingWatch`；保留 `dailyCompleted` 完整听歌次数（`track-complete`：`onAudioEnded`/`finishCrossfade`）。无 `trackPlays` 排行。
 - `ListeningStats.vue` 顶部四卡＝听歌时长（主）+「完整听歌 X 次」（副），最近 7 天=时长条+完整听歌次数；`AppSidebar.vue` 胶囊「今日 X 分钟 · 完整听歌 X 次」。最终状态覆盖 42ac7af 的删时长。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright 置 playing 1.5s 秒数 +1、`track-complete` 次数 +1。
+
+### 2026-12-27 左下角听歌统计改纯图标按钮
+
+- 文字胶囊太长把 `account-text` 挤没，用户要求「账号信息补回来」：`AppSidebar.vue` 的听歌统计改为 `AppIconButton`（size=sm，Headphones 15，`label`/tooltip 仍是「今日听歌 X，完整听歌 X 次，打开听歌统计」，`:active="onListeningStats"`，`:aria-current`），删除 `AppButton` 引用与 `.listening-pill` 样式。账号昵称/副标题恢复显示。
