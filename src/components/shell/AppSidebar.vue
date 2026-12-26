@@ -26,10 +26,10 @@ import type { PlaylistSimple } from "@/lib/api"
 import {
     formatListeningDuration,
     getTodayListeningSeconds,
-    listeningStats,
     listeningStatsSettings,
 } from "@/lib/listeningStats"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
+import AppButton from "@/components/kit/AppButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
 
@@ -71,7 +71,7 @@ const todayListeningLabel = computed(
     () => `今日听歌 ${formatListeningDuration(getTodayListeningSeconds())}`,
 )
 const showListeningTime = computed(
-    () => listeningStats.ready && listeningStatsSettings.enabled && listeningStatsSettings.sidebar,
+    () => listeningStatsSettings.enabled && listeningStatsSettings.sidebar,
 )
 
 async function load(force = false) {
@@ -206,24 +206,6 @@ function openPlaylist(id: number) {
 
         <div class="foot">
             <AppTooltip
-                v-if="showListeningTime"
-                :content="todayListeningLabel"
-                side="right"
-                :disabled="!props.collapsed"
-                class="nav-trigger"
-            >
-                <RouterLink
-                    to="/app/settings/listening-stats"
-                    class="nav-item listening-time"
-                    :class="route.path === '/app/settings/listening-stats' && 'is-active'"
-                    :aria-label="props.collapsed ? todayListeningLabel : undefined"
-                >
-                    <Headphones :size="15" class="shrink-0" aria-hidden="true" />
-                    <span class="nav-label">{{ todayListeningLabel }}</span>
-                </RouterLink>
-            </AppTooltip>
-
-            <AppTooltip
                 content="设置"
                 side="right"
                 :disabled="!props.collapsed"
@@ -240,28 +222,52 @@ function openPlaylist(id: number) {
                 </RouterLink>
             </AppTooltip>
 
-            <button
-                type="button"
-                class="account"
-                :class="props.collapsed && 'account--collapsed'"
-                :aria-label="
-                    props.collapsed ? (profile ? '网易云账号设置' : '登录网易云音乐') : undefined
-                "
-                @click="router.push('/app/settings/plugins?account=netease')"
-            >
-                <span class="avatar" aria-hidden="true">
-                    <img v-if="profile?.avatarUrl" :src="profile.avatarUrl" alt="" />
-                    <span v-else>{{ profile ? profile.nickname.slice(0, 1) : "?" }}</span>
-                </span>
-                <span class="account-text">
-                    <span class="block truncate text-[12px] font-medium">
-                        {{ profile?.nickname ?? "未登录" }}
+            <div class="account-row">
+                <button
+                    type="button"
+                    class="account"
+                    :class="props.collapsed && 'account--collapsed'"
+                    :aria-label="
+                        props.collapsed
+                            ? profile
+                                ? '网易云账号设置'
+                                : '登录网易云音乐'
+                            : undefined
+                    "
+                    @click="router.push('/app/settings/plugins?account=netease')"
+                >
+                    <span class="avatar" aria-hidden="true">
+                        <img v-if="profile?.avatarUrl" :src="profile.avatarUrl" alt="" />
+                        <span v-else>{{ profile ? profile.nickname.slice(0, 1) : "?" }}</span>
                     </span>
-                    <span class="block truncate text-[10px] text-subtle">
-                        {{ profile ? "网易云音乐" : "点击登录账号" }}
+                    <span class="account-text">
+                        <span class="block truncate text-[12px] font-medium">
+                            {{ profile?.nickname ?? "未登录" }}
+                        </span>
+                        <span class="block truncate text-[10px] text-subtle">
+                            {{ profile ? "网易云音乐" : "点击登录账号" }}
+                        </span>
                     </span>
-                </span>
-            </button>
+                </button>
+
+                <AppTooltip
+                    v-if="showListeningTime && !props.collapsed"
+                    :content="`${todayListeningLabel}，打开听歌统计`"
+                >
+                    <AppButton
+                        variant="ghost"
+                        size="sm"
+                        class="listening-pill"
+                        :aria-label="`${todayListeningLabel}，打开听歌统计`"
+                        @click="router.push('/app/settings/listening-stats')"
+                    >
+                        <template #icon>
+                            <Headphones :size="13" aria-hidden="true" />
+                        </template>
+                        今日 {{ formatListeningDuration(getTodayListeningSeconds()) }}
+                    </AppButton>
+                </AppTooltip>
+            </div>
 
             <div class="foot-toggle" :inert="!props.collapsed">
                 <div class="foot-toggle-inner">
@@ -449,16 +455,6 @@ function openPlaylist(id: number) {
     font-weight: 400;
 }
 
-.listening-time {
-    height: 28px;
-    font-size: 11.5px;
-    color: var(--fg-3);
-}
-
-.listening-time :deep(svg) {
-    color: var(--fg-2);
-}
-
 .empty-hint {
     padding: 6px 10px;
     font-size: 11px;
@@ -475,13 +471,22 @@ function openPlaylist(id: number) {
     transition: padding var(--dur-3) var(--ease-out);
 }
 
+.account-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-top: 2px;
+}
+
 .account {
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 9px;
     height: 42px;
     padding: 0 8px;
-    margin-top: 2px;
     overflow: hidden;
     border-radius: 7px;
     transition:
@@ -492,6 +497,21 @@ function openPlaylist(id: number) {
 
 .account:hover {
     background: color-mix(in oklab, var(--fg) 6%, transparent);
+}
+
+.listening-pill {
+    flex-shrink: 0;
+    height: 24px;
+    padding: 0 7px;
+    gap: 4px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-3);
+}
+
+.listening-pill:hover {
+    color: var(--fg);
 }
 
 .account--collapsed {

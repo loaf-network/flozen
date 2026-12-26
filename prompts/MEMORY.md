@@ -374,3 +374,7 @@ src-tauri/
 
 - `AppLayout.vue` 的嵌套 `RouterView` 改为 `v-slot` + `<Transition :name>`（`key=route.path`）：常规路由用原 `page` 过渡；同为 `/app/settings` 时按路径深度给 `settings-forward`（下一层从右滑入）/`settings-back`（返回反向）/`settings-fade`（同级淡入），离场页 `inert`。
 - `style.css` 新增 `.settings-*` 过渡（仅 transform/opacity，使用 `--dur-2/3`），`.app-main` 加 `position: relative` 支撑 `position:absolute` 离场层。校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright MutationObserver 捕获 forward/back 过渡类。
+
+### 2026-12-27 听歌统计入口改为账号旁小按钮
+
+- 按用户反馈去掉侧边栏整行「今日听歌」导航与设置主页「听歌统计」`AppListRow`；`AppSidebar.vue` 账号行右侧改放紧凑胶囊按钮（Headphones 图标 +「今日 X」），点击进入 `/app/settings/listening-stats`（仅展开时显示）。`showListeningTime` 不再依赖 `listeningStats.ready`。
