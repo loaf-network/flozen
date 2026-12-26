@@ -1,14 +1,15 @@
 import { load } from "@tauri-apps/plugin-store"
 import type { SearchSong } from "./api"
 import { trackKey } from "./providers/identity"
+import type { PlaybackQuality, RepeatMode } from "./playerTypes"
 
 export interface PlayerSnapshot {
     queue: SearchSong[]
     queueIndex: number
     currentTime: number
     volume: number
-    quality: "standard" | "higher" | "exhigh" | "lossless" | "hires" | "jymaster"
-    repeatMode: "none" | "all" | "one"
+    quality: PlaybackQuality
+    repeatMode: RepeatMode
     shuffle: boolean
     positionKey?: string
 }

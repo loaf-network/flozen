@@ -305,7 +305,7 @@ function writeAppearanceCache() {
 }
 
 /** 把外观套用到 <html>，同时写入 data-* 供用户 CSS 选择器使用 */
-export function applyAppearance(patch: Partial<Appearance> = {}) {
+function applyAppearance(patch: Partial<Appearance> = {}) {
     appearance = { ...appearance, ...patch }
     const root = document.documentElement
     const isDark = root.classList.contains("dark")
@@ -373,12 +373,5 @@ export const setGlass = (glass: boolean) => persistAppearance({ glass })
 export const setMotion = (motion: boolean) => persistAppearance({ motion })
 export const setDensity = (density: Density) => persistAppearance({ density })
 export const setCustomCss = (customCss: string) => persistAppearance({ customCss })
-export const setCustomJs = (customJs: string) =>
-    persistAppearance({
-        customJs,
-        customJsTrusted: customJs.trim() ? appearance.customJsTrusted : false,
-    })
 export const saveCustomJs = (customJs: string, trusted: boolean) =>
     persistAppearance({ customJs, customJsTrusted: customJs.trim() ? trusted : false })
-export const setCustomJsTrusted = (customJsTrusted: boolean) =>
-    persistAppearance({ customJsTrusted })

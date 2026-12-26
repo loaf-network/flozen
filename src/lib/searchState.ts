@@ -24,7 +24,7 @@ export const searchState = reactive<SearchState>({
     scrollTop: 0,
 })
 
-export const MAX_SEARCH_HISTORY = 12
+const MAX_SEARCH_HISTORY = 12
 
 /** 最近搜索关键词（本地持久化，不随账号跨设备同步）。 */
 export const searchHistory = reactive<string[]>([])

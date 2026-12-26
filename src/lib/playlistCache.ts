@@ -61,7 +61,7 @@ export function invalidateList(userId: number) {
     listCache.delete(userId)
 }
 
-export function clearPlaylistCache() {
+function clearPlaylistCache() {
     detailCache.clear()
     listCache.clear()
 }

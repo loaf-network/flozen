@@ -104,7 +104,7 @@ export async function getRealIP(force = false): Promise<string> {
 }
 
 /** 后台预热 IP，不阻塞调用方 */
-export function warmRealIP() {
+function warmRealIP() {
     if (cachedIP) return
     void getRealIP().catch(() => "")
 }

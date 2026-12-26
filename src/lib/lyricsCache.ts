@@ -116,10 +116,5 @@ export function deleteCachedLyrics(key: string) {
     schedulePersist()
 }
 
-export function clearLyricsCache() {
-    cache.clear()
-    schedulePersist()
-}
-
 // 确保缓存目录在模块初始化时开始载入
 void initLyricsCache()

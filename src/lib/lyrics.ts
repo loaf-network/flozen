@@ -75,12 +75,6 @@ function applyOffset<T extends RawLyricLine>(lines: T[], offsetSeconds: number):
         .sort((a, b) => a.time - b.time)
 }
 
-/** Parse standard LRC format: [mm:ss.xx]lyric text（支持 [offset:ms] 标签） */
-export function parseLrc(lrc: string): LyricLine[] {
-    const { lines, offsetSeconds } = parseRawLrc(lrc)
-    return applyOffset(lines, offsetSeconds)
-}
-
 function parseRawYrc(yrc: string): RawYrcLine[] {
     const lines: RawYrcLine[] = []
     for (const raw of yrc.split(/\r?\n/)) {

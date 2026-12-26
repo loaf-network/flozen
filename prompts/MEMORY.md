@@ -325,3 +325,16 @@ src-tauri/
 - **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build` 通过；UIA 实测歌单卡片双列排布。
 - **已知注意**：`canonicalId`/`sources` 目前为预留字段，尚无同曲匹配器填充；播放仍使用曲目自身 Provider，多源回退与匹配 UI 待后续实现。
 
+
+### 2026-12-26 P0/P2/P3 功能完善、音频增强、单实例托盘与任务栏歌词自定义
+
+- **封面与曲目键统一**：新增 `src/lib/covers.ts`（`coverUrl` 仅对 netease/local 追加 `?param=`、`trackCover`），替换全部硬编码；播放器/列表/搜索/歌单统一用 `trackKey` 比较曲目，`playerPersist` 记录 `songTrackKey`。
+- **Provider 可选能力与本地逻辑歌单**：`providers/types.ts` 增加 `suggest/hotSearch/songDetail`、歌词 `yrc/ytlyric`；`plugin.ts` 按 capabilities 调用插件动作（netease 兼容走 `request`）；`prompts/PLUGIN_API.md` 同步。新增 `localLibrary.ts`（`flozen-library.json`，负数 ID 本地歌单/本地喜欢）与 `libraryActions.ts` 统一收藏；侧栏/歌单页/加歌单弹窗合并本地与网易云歌单。
+- **歌词增强**：`lyrics.ts` 解析 YRC 逐字（`LyricLine.words`）；`lyricsCache.ts` 磁盘缓存 200 条；`lyricPrefs.ts` 字号/译文/粗细；`Player.vue` 逐字高亮（80ms 时钟，仅 YRC 生效）；`PlayerControls.vue` 歌词面板新增显示偏好与手动搜索/匹配/恢复默认歌词。
+- **单实例与托盘动态状态**：`desktop.rs` 用 Windows 互斥量 `Local\FlozenSingleInstance` + `SetPropW/EnumWindows` 激活已有主窗口；托盘菜单显示当前歌名（禁用项）并动态切换播放/暂停文案；`App.vue` 监听 `player.currentSong/playing` 调用 `set_tray_state`。
+- **任务栏歌词自定义**：`taskbarLyricsOffsetX/FontSize/Opacity/TextStyle` 配置与设置页控件；`taskbar_lyrics.rs` `compute_layout` 支持 `offset_x` clamp；`TaskbarLyrics.vue` 应用字号/透明度/描边阴影（light 下阴影保持关闭）；字号变化重新测量滚动宽度。
+- **均衡器/输出设备/交叉淡入淡出**：新增 `src/lib/audioFx.ts`（10 段 peaking EQ + preamp + 干湿旁路，惰性创建 Web Audio 图；频谱优先复用图内 AnalyserNode，CORS 失败时重建 audio 元素旁路 EQ）；`store.ts` 保存 `equalizer*`/`audioOutputDeviceId`/`crossfadeSeconds`；`player.ts` 接入 `setSinkId` 输出设备与 `playerCrossfade.ts` 等功率淡入淡出（副 `fadeAudio`，单曲循环/末尾不触发）；设置页 `/app/settings/audio`（`Audio.vue` + `EqBandSlider.vue`）。
+- **P3-13 拆分大文件**：`CommandPalette.vue` → `commandPaletteData.ts` + `CommandPaletteItem.vue`；`Search.vue` → `pages/search/useSearchPage.ts`；`PlaylistDetail.vue` → `pages/playlist/usePlaylistDetail.ts`；`player.ts` → `playerTypes.ts`/`playerSpectrum.ts`/`playerLyrics.ts`/`playerCrossfade.ts`（导出 API 保持兼容）。
+- **P3-14 稳健与安全**：`tauri.conf.json` 配置 CSP（放行 IPC、图片/音频、blob 插件模块、custom CSS/JS 所需指令）；自定义 JS 增加 `customJsTrusted`（默认 false）与 Appearance 二次确认弹窗；`request.ts` 支持超时/外部取消/公开只读重试与超时回退；`utils.ts` 新增 `errorText` 统一错误文案。
+- **清理与校验**：移除未使用的旧 NCM API（`ncmSearch/Suggest/SongUrl/Lyric/SongDetail/Toplist/QR/Logout`）、`parseLrc`、`clearLyricsCache`、`getCrossfadeSeconds`、`toggleRepeat/toggleShuffle`、`pluginLabel` 等；`playerPersist` 复用 `PlaybackQuality/RepeatMode`。`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`、`cargo check`（隔离 target + `RC`）全部通过。
+- **已知注意**：均衡器在遇到无 CORS 音源时会自动旁路并提示；输出设备依赖 WebView2 `setSinkId`；CSP 需真机 `tauri dev` 验证插件 Blob 模块与自定义 JS；`providers/identity.ts` 的 `sources/canonicalId` 仍为后续多平台同曲匹配预留。

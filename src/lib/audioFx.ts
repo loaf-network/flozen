@@ -6,8 +6,8 @@ export const EQ_BAND_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 800
 export const EQ_BAND_LABELS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
 export const EQ_GAIN_MIN = -12
 export const EQ_GAIN_MAX = 12
-export const EQ_PREAMP_MIN = -12
-export const EQ_PREAMP_MAX = 12
+const EQ_PREAMP_MIN = -12
+const EQ_PREAMP_MAX = 12
 
 export interface EqualizerPreset {
     id: EqualizerPresetId
@@ -145,7 +145,7 @@ function ensureGraph(): boolean {
 }
 
 /** 把当前均衡器参数写入滤波链；未启用时走干声旁路，避免开关瞬间静音。 */
-export function applyEqualizerGains() {
+function applyEqualizerGains() {
     if (!ctx) return
     const now = ctx.currentTime
     if (preampNode) {

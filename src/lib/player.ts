@@ -193,7 +193,7 @@ export const hasCustomLyrics = playerLyrics.hasCustomLyrics
 const qualityFallbackCache = new Map<string, PlayerState["quality"]>()
 
 // 用户设置的音质不能突破会员限制：非会员最高 极高，黑胶 VIP 最高 无损，黑胶 SVIP 最高 超清母带
-export async function resolveEffectiveQuality(): Promise<PlayerState["quality"]> {
+async function resolveEffectiveQuality(): Promise<PlayerState["quality"]> {
     const pref = player.quality
     const level = await getVipLevel()
     const limit = VIP_QUALITY_LIMIT[level]
@@ -610,10 +610,6 @@ export function applyCrossfadeSeconds(seconds: number) {
     const parsed = Number(seconds)
     crossfadeSeconds = Number.isFinite(parsed) ? Math.min(15, Math.max(0, parsed)) : 0
     if (crossfadeSeconds <= 0) cancelCrossfade()
-}
-
-export function getCrossfadeSeconds(): number {
-    return crossfadeSeconds
 }
 
 function syncAudioVolume() {
@@ -1259,18 +1255,6 @@ export function setQuality(q: PlayerState["quality"]) {
     preloaded = null
     qualityFallbackCache.clear() // 音质变更后重新探测可用档位
     if (player.currentSong) loadAndPlay(player.currentSong)
-}
-
-export function toggleRepeat() {
-    const modes: PlayerState["repeatMode"][] = ["none", "all", "one"]
-    const idx = modes.indexOf(player.repeatMode)
-    player.repeatMode = modes[(idx + 1) % modes.length]
-    invalidatePlan()
-}
-
-export function toggleShuffle() {
-    player.shuffle = !player.shuffle
-    invalidatePlan()
 }
 
 export function cyclePlayMode() {

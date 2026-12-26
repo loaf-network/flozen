@@ -18,10 +18,6 @@ function emptyPluginList(): PluginListResult {
     return { plugins: [], userDirectory: "" }
 }
 
-export function pluginLabel(plugin: Pick<PluginInfo, "name" | "version">): string {
-    return `${plugin.name} v${plugin.version}`
-}
-
 export function runtimeLabel(runtime: PluginRuntime): string {
     return RUNTIME_LABEL[runtime] ?? runtime
 }

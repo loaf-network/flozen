@@ -3,22 +3,6 @@ import type { TrackSource } from "../providers/types"
 
 // ─── Types ───
 
-export interface QrKeyRes {
-    code: number
-    data: { code: number; unikey: string }
-}
-
-export interface QrCreateRes {
-    code: number
-    data: { qrurl: string; qrimg?: string }
-}
-
-export interface QrCheckRes {
-    code: number
-    message: string
-    cookie?: string
-}
-
 export interface UserProfile {
     userId: number
     nickname: string
@@ -32,14 +16,6 @@ export interface UserProfile {
 export interface UserAccountRes {
     code: number
     profile: UserProfile | null
-}
-
-export interface SearchRes {
-    code: number
-    result: {
-        songs: SearchSong[]
-        songCount: number
-    }
 }
 
 export interface SearchSong {
@@ -58,44 +34,11 @@ export interface SearchSong {
     sources?: TrackSource[]
 }
 
-// /search/suggest 返回结构与 /cloudsearch 不同：songs 使用 artists/album/duration，
-// 而非 cloudsearch 的 ar/al/dt（见 SearchSong），此处单独声明其原始结构
-export interface SearchSuggestSong {
-    id: number
-    name: string
-    artists?: { id: number; name: string }[]
-    album?: { id: number; name: string; picUrl?: string }
-    duration?: number
-}
-
-export interface SearchSuggestRes {
-    code: number
-    result: {
-        songs?: SearchSuggestSong[]
-    }
-}
-
 export interface SearchHotRes {
     code: number
     result: {
         hots: { first: string; second: number }[]
     }
-}
-
-export interface SongUrlRes {
-    code: number
-    data: { url: string | null; br: number; fee?: number }[]
-}
-
-export interface LyricRes {
-    code: number
-    lrc: { lyric: string }
-    tlyric?: { lyric: string }
-}
-
-export interface SongDetailRes {
-    code: number
-    songs: SearchSong[]
 }
 
 export interface PlaylistSimple {
@@ -144,22 +87,6 @@ export interface VipInfoRes {
 
 // ─── Auth ───
 
-export function getQrKey() {
-    return post<QrKeyRes>("/login/qr/key")
-}
-
-export function createQr(key: string) {
-    return post<QrCreateRes>("/login/qr/create", { key, qrimg: "true" })
-}
-
-export function checkQr(key: string) {
-    return post<QrCheckRes>("/login/qr/check", { key })
-}
-
-export function ncmLogout() {
-    return post<void>("/logout")
-}
-
 export function getNcmAccount(cookie: string) {
     return post<UserAccountRes>("/user/account", { cookie })
 }
@@ -192,36 +119,8 @@ export async function ncmRecommendedPlaylists(cookie: string): Promise<NcmRecomm
 
 // ─── Search ───
 
-export function ncmSearch(keywords: string, limit = 60, offset = 0) {
-    return post<SearchRes>("/cloudsearch", {
-        keywords,
-        limit: String(limit),
-        offset: String(offset),
-    })
-}
-
-export function ncmSearchSuggest(keywords: string) {
-    return post<SearchSuggestRes>("/search/suggest", { keywords })
-}
-
 export function ncmSearchHot() {
     return post<SearchHotRes>("/search/hot/detail")
-}
-
-export function ncmSongUrl(id: number, level = "exhigh", cookie?: string) {
-    const params: Record<string, string> = { id: String(id), level }
-    if (cookie) params.cookie = cookie
-    return post<SongUrlRes>("/song/url/v1", params)
-}
-
-// ─── Song & Lyrics ───
-
-export function ncmLyric(id: number) {
-    return post<LyricRes>("/lyric", { id: String(id) })
-}
-
-export function ncmSongDetail(ids: number[]) {
-    return post<SongDetailRes>("/song/detail", { ids: ids.join(",") })
 }
 
 // ─── Like ───
@@ -294,27 +193,6 @@ export function ncmPlaylistTracksOp(
     }
     if (cookie) params.cookie = cookie
     return post<{ code: number; message?: string; msg?: string }>("/playlist/tracks", params)
-}
-
-// ─── Toplist ───
-
-export interface ToplistItem {
-    id: number
-    name: string
-    coverImgUrl: string
-    description: string
-    trackCount: number
-    playCount: number
-    updateFrequency?: string
-}
-
-export interface ToplistRes {
-    code: number
-    list: ToplistItem[]
-}
-
-export function ncmToplist() {
-    return post<ToplistRes>("/toplist")
 }
 
 // ─── Scrobble (听歌打卡) ───
