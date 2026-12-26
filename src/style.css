@@ -455,6 +455,48 @@
     opacity: 0;
 }
 
+/* 设置子页：下一层从右滑入，返回上一层从左滑入，同级轻淡入 */
+.settings-forward-enter-active,
+.settings-back-enter-active,
+.settings-fade-enter-active {
+    transition:
+        opacity var(--dur-3) var(--ease-out),
+        transform var(--dur-3) var(--ease-out);
+}
+.settings-forward-leave-active,
+.settings-back-leave-active,
+.settings-fade-leave-active {
+    transition:
+        opacity var(--dur-2) var(--ease-out),
+        transform var(--dur-2) var(--ease-out);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.settings-forward-enter-from {
+    opacity: 0;
+    transform: translateX(28px);
+}
+.settings-forward-leave-to {
+    opacity: 0;
+    transform: translateX(-20px);
+}
+.settings-back-enter-from {
+    opacity: 0;
+    transform: translateX(-24px);
+}
+.settings-back-leave-to {
+    opacity: 0;
+    transform: translateX(20px);
+}
+.settings-fade-enter-from {
+    opacity: 0;
+    transform: translateY(4px);
+}
+.settings-fade-leave-to {
+    opacity: 0;
+}
+
 /* 列表阶梯进入（仅前 8 项，见 UI 标准） */
 .stagger > * {
     animation: stagger-in 320ms var(--ease-out) both;

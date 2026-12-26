@@ -12,6 +12,7 @@ const narrow = useMediaQuery("(max-width: 819px)")
 const collapsed = ref(narrow.value)
 const mainEl = ref<HTMLElement>()
 const hasPlayer = computed(() => Boolean(player.currentSong))
+const transitionName = ref("page")
 let changedByUser = false
 
 watch(narrow, (matches) => {
@@ -40,11 +41,25 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 // 切页回到顶部，避免新页面停在上一页的滚动位置
 watch(
     () => route.path,
-    async () => {
+    async (to, from) => {
+        transitionName.value = getPageTransition(to, from)
         await nextTick()
         mainEl.value?.scrollTo({ top: 0 })
     },
 )
+
+function getPageTransition(to: string, from: string): string {
+    const inSettings = to.startsWith("/app/settings") && from.startsWith("/app/settings")
+    if (!inSettings) return "page"
+    const depth = (path: string) => path.split("/").filter(Boolean).length
+    if (depth(to) > depth(from)) return "settings-forward"
+    if (depth(to) < depth(from)) return "settings-back"
+    return "settings-fade"
+}
+
+function makeLeavingPageInert(el: Element) {
+    el.setAttribute("inert", "")
+}
 
 function toggle() {
     changedByUser = true
@@ -64,7 +79,11 @@ function toggle() {
                 class="app-main scroll-area"
                 :class="hasPlayer && 'app-main--with-player'"
             >
-                <RouterView :key="route.path" />
+                <RouterView v-slot="{ Component }">
+                    <Transition :name="transitionName" @before-leave="makeLeavingPageInert">
+                        <component :is="Component" :key="route.path" />
+                    </Transition>
+                </RouterView>
             </main>
             <NowPlayingBar />
         </div>
@@ -93,6 +112,7 @@ function toggle() {
 }
 
 .app-main {
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;

@@ -369,3 +369,8 @@ src-tauri/
 - 新增 `src/lib/listeningStats.ts`：按本地日期（YYYY-MM-DD）在 `flozen-listening-stats.json` 的 `daily` 逐秒累计，`player.playing` 时才计时（1s 定时 + performance.now 差值，≤2s），每 10 秒及暂停时落盘；导出今日/本周/本月/累计、最近 7 天、格式化、清空与设置刷新。
 - `store.ts` 新增 `listeningStatsEnabled`/`listeningStatsSidebar`；`App.vue` 启动 init、卸载 dispose；`AppSidebar.vue` 左下角「今日听歌 …」链接；`Settings.vue` 新增听歌统计入口（显示今日）；新增 `pages/settings/ListeningStats.vue`（4 个汇总卡、最近 7 天条形、两个开关、清空确认）及路由/TitleBar 标题。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；浏览器预览置 playing 2.6s 后侧边栏 0 秒 → 2 秒。
+
+### 2026-12-26 设置子页面过渡动画
+
+- `AppLayout.vue` 的嵌套 `RouterView` 改为 `v-slot` + `<Transition :name>`（`key=route.path`）：常规路由用原 `page` 过渡；同为 `/app/settings` 时按路径深度给 `settings-forward`（下一层从右滑入）/`settings-back`（返回反向）/`settings-fade`（同级淡入），离场页 `inert`。
+- `style.css` 新增 `.settings-*` 过渡（仅 transform/opacity，使用 `--dur-2/3`），`.app-main` 加 `position: relative` 支撑 `position:absolute` 离场层。校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright MutationObserver 捕获 forward/back 过渡类。
