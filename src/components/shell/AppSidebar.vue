@@ -23,7 +23,12 @@ import {
     toLocalPlaylistSimple,
 } from "@/lib/localLibrary"
 import type { PlaylistSimple } from "@/lib/api"
-import { getTodayCompletedCount, listeningStatsSettings } from "@/lib/listeningStats"
+import {
+    formatListeningDuration,
+    getTodayCompletedCount,
+    getTodayListeningSeconds,
+    listeningStatsSettings,
+} from "@/lib/listeningStats"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
@@ -63,7 +68,10 @@ const displayPlaylists = computed(() =>
     [...localItems.value, ...playlists.value.filter((p) => p.id !== 0)].slice(0, 40),
 )
 
-const todayListeningLabel = computed(() => `今日完整播放 ${getTodayCompletedCount()} 次`)
+const todayListeningLabel = computed(
+    () =>
+        `今日听歌 ${formatListeningDuration(getTodayListeningSeconds())}，完整听歌 ${getTodayCompletedCount()} 次`,
+)
 const showListeningTime = computed(
     () => listeningStatsSettings.enabled && listeningStatsSettings.sidebar,
 )
@@ -265,7 +273,8 @@ function openPlaylist(id: number) {
                         <template #icon>
                             <Headphones :size="13" aria-hidden="true" />
                         </template>
-                        今日 {{ getTodayCompletedCount() }} 次
+                        今日 {{ formatListeningDuration(getTodayListeningSeconds()) }} · 完整听歌
+                        {{ getTodayCompletedCount() }} 次
                     </AppButton>
                 </AppTooltip>
 

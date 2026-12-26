@@ -391,6 +391,13 @@ src-tauri/
 
 ### 2026-12-27 听歌统计简化为完整播放次数
 
+- **此条为误解，下条已更正：听歌时长未删，已恢复。**
 - 按用户要求去掉听歌时长统计与「歌曲播放次数」按歌曲排行，只统计「完整播放一首歌」的次数。`listeningStats.ts` 重写：仅 `dailyCompleted`（按日整数）+ `getToday/Week/Month/TotalCompletedCount`、`getRecentListeningDays`；删除 `daily`（秒）、`dailyPlays`、`trackPlays` 及 `formatListeningDuration`。
 - `player.ts` 在 `onAudioEnded`（普通自然结束）和 `finishCrossfade`（交叉淡入完成）发 `track-complete` 事件（`PlayerEventType` 新增，`PLUGIN_API.md` 同步）；`listeningStats` 只监听该事件计 1 次（切歌/暂停不算）。`ListeningStats.vue` 四卡改为「今日/本周/本月/累计完整播放 X 次」，最近 7 天按次数画条；删歌曲列表与所有时长文字。`AppSidebar.vue` 胶囊显示「今日 X 次」。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright 模拟 `track-complete` 计次 +1，`play` 不计。
+
+### 2026-12-27 听歌统计最终态：时长与完整听歌次数并存
+
+- 用户澄清：听歌时长与完整听歌次数互相独立，只删「按歌曲统计」。已恢复 `listeningStats.daily` 秒数、`formatListeningDuration`、1s `tick` 时长累计和 `stopPlayingWatch`；保留 `dailyCompleted` 完整听歌次数（`track-complete`：`onAudioEnded`/`finishCrossfade`）。无 `trackPlays` 排行。
+- `ListeningStats.vue` 顶部四卡＝听歌时长（主）+「完整听歌 X 次」（副），最近 7 天=时长条+完整听歌次数；`AppSidebar.vue` 胶囊「今日 X 分钟 · 完整听歌 X 次」。最终状态覆盖 42ac7af 的删时长。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright 置 playing 1.5s 秒数 +1、`track-complete` 次数 +1。
