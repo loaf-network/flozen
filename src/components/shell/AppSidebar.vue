@@ -206,6 +206,7 @@ function openPlaylist(id: number) {
 
         <div class="foot">
             <AppTooltip
+                v-if="props.collapsed"
                 content="设置"
                 side="right"
                 :disabled="!props.collapsed"
@@ -266,6 +267,18 @@ function openPlaylist(id: number) {
                         </template>
                         今日 {{ formatListeningDuration(getTodayListeningSeconds()) }}
                     </AppButton>
+                </AppTooltip>
+
+                <AppTooltip v-if="!props.collapsed" content="设置">
+                    <AppIconButton
+                        label="设置"
+                        size="sm"
+                        class="settings-mini"
+                        :active="route.path.startsWith('/app/settings')"
+                        @click="router.push('/app/settings')"
+                    >
+                        <Settings :size="15" aria-hidden="true" />
+                    </AppIconButton>
                 </AppTooltip>
             </div>
 

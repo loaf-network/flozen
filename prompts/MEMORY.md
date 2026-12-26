@@ -378,3 +378,7 @@ src-tauri/
 ### 2026-12-27 听歌统计入口改为账号旁小按钮
 
 - 按用户反馈去掉侧边栏整行「今日听歌」导航与设置主页「听歌统计」`AppListRow`；`AppSidebar.vue` 账号行右侧改放紧凑胶囊按钮（Headphones 图标 +「今日 X」），点击进入 `/app/settings/listening-stats`（仅展开时显示）。`showListeningTime` 不再依赖 `listeningStats.ready`。
+
+### 2026-12-27 设置入口改为今日听歌右侧小按钮
+
+- 用户澄清「这个设置」指侧边栏「设置」导航：展开态移除原通栏设置链接，在账号行最右（今日听歌胶囊之后）加齿轮 `AppIconButton`（`active` 跟随 `/app/settings` 路径，点击 `router.push('/app/settings')`）；收起态保留原图标链接（`v-if="props.collapsed"`）。
