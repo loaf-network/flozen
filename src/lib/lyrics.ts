@@ -114,10 +114,7 @@ function normalizeWordTime(lineStartMs: number, wordStart: number, absolute: boo
     return Math.max(0, ms / 1000)
 }
 
-function attachTranslations(
-    lines: LyricLine[],
-    translationLines: RawLyricLine[],
-): LyricLine[] {
+function attachTranslations(lines: LyricLine[], translationLines: RawLyricLine[]): LyricLine[] {
     if (!lines.length || !translationLines.length) return lines
     let next = 0
     for (const line of lines) {
@@ -139,8 +136,7 @@ function parseYrcWithTranslations(yrc: string, ytlyric?: string, tlyric?: string
     const rawLines = parseRawYrc(yrc)
     if (!rawLines.length) return []
     const lines: LyricLine[] = rawLines.map((line) => {
-        const absolute =
-            line.words.length > 0 && line.words[0].start >= line.time * 1000 - 20
+        const absolute = line.words.length > 0 && line.words[0].start >= line.time * 1000 - 20
         const lineStartMs = Math.round(line.time * 1000)
         return {
             time: line.time,
@@ -166,7 +162,12 @@ function parseYrcWithTranslations(yrc: string, ytlyric?: string, tlyric?: string
  * original line (NCM occasionally returns translations a few hundred ms apart).
  * 若提供逐字歌词 `yrc`（及可选 `ytlyric`），优先返回带逐字时间轴的结果。
  */
-export function parseLyrics(lrc: string, tlyric?: string, yrc?: string, ytlyric?: string): LyricLine[] {
+export function parseLyrics(
+    lrc: string,
+    tlyric?: string,
+    yrc?: string,
+    ytlyric?: string,
+): LyricLine[] {
     const original = parseRawLrc(lrc)
     if (yrc && yrc.trim()) {
         const yrcLines = parseYrcWithTranslations(yrc, ytlyric, tlyric)

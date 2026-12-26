@@ -21,9 +21,13 @@ import {
     Minus,
     Plus,
     RotateCcw,
+    Search,
 } from "@lucide/vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppButton from "@/components/kit/AppButton.vue"
+import AppInput from "@/components/kit/AppInput.vue"
+import AppSwitch from "@/components/kit/AppSwitch.vue"
+import AppSegmented from "@/components/kit/AppSegmented.vue"
 import AppTooltip from "@/components/kit/AppTooltip.vue"
 import AppSheet from "@/components/kit/AppSheet.vue"
 import PlayerProgress from "./PlayerProgress.vue"
@@ -38,6 +42,10 @@ import {
     setVolume,
     setQuality,
     setLyricOffset,
+    searchLyricCandidates,
+    useLyricsCandidate,
+    restoreDefaultLyrics,
+    hasCustomLyrics,
     cyclePlayMode,
     getPlayMode,
     PLAY_MODE_LABEL,
@@ -45,9 +53,16 @@ import {
     qualityIndex,
     type QualityOption,
 } from "@/lib/player"
-import { getVipLevel, type VipLevel } from "@/lib/ncmActions"
-import { isTrackLiked, toggleTrackLike } from "@/lib/libraryActions"
+import {
+    LYRIC_FONT_PRESETS,
+    LYRIC_WEIGHT_PRESETS,
+    lyricPrefs,
+    setLyricPrefs,
+} from "@/lib/lyricPrefs"
+import type { Track } from "@/lib/providers"
 import { trackKey } from "@/lib/providers"
+import { isTrackLiked, toggleTrackLike } from "@/lib/libraryActions"
+import { getVipLevel, type VipLevel } from "@/lib/ncmActions"
 
 const queueOpen = ref(false)
 
@@ -168,6 +183,103 @@ function adjustLyricOffset(delta: number) {
 function resetLyricOffset() {
     void setLyricOffset(0)
 }
+
+// ── 歌词显示偏好与手动匹配 ──
+const lyricKeyword = ref("")
+const lyricSearching = ref(false)
+const lyricCandidates = ref<Track[]>([])
+const lyricApplying = ref("")
+const customLyrics = ref(false)
+const fontScaleValue = computed(() => String(lyricPrefs.fontScale))
+const weightValue = computed(() => String(lyricPrefs.weight))
+
+function currentLyricKeyword(): string {
+    const song = player.currentSong
+    if (!song) return ""
+    const artists = song.ar.map((artist) => artist.name).filter(Boolean)
+    return artists.length ? `${song.name} ${artists.join(" ")}` : song.name
+}
+
+async function runLyricSearch() {
+    const keyword = lyricKeyword.value.trim()
+    if (!keyword || lyricSearching.value) return
+    lyricSearching.value = true
+    try {
+        lyricCandidates.value = await searchLyricCandidates(keyword, 8)
+    } catch {
+        lyricCandidates.value = []
+        toast.error("搜索歌词失败，请稍后重试。")
+    } finally {
+        lyricSearching.value = false
+    }
+}
+
+async function pickLyric(candidate: Track) {
+    const key = `${candidate.providerId}:${String(candidate.id)}`
+    if (lyricApplying.value) return
+    lyricApplying.value = key
+    try {
+        const ok = await useLyricsCandidate(candidate)
+        if (ok) {
+            customLyrics.value = hasCustomLyrics()
+            toast.success("已切换歌词。")
+        } else {
+            toast.error("该歌曲暂无可用歌词。")
+        }
+    } catch {
+        toast.error("加载歌词失败，请稍后重试。")
+    } finally {
+        lyricApplying.value = ""
+    }
+}
+
+async function resetLyrics() {
+    if (lyricApplying.value) return
+    lyricApplying.value = "reset"
+    try {
+        await restoreDefaultLyrics()
+        customLyrics.value = hasCustomLyrics()
+        toast.success("已恢复默认歌词。")
+    } catch {
+        toast.error("恢复默认歌词失败。")
+    } finally {
+        lyricApplying.value = ""
+    }
+}
+
+function onPickFont(value: string) {
+    void setLyricPrefs({ fontScale: Number(value) }).catch(() => toast.error("保存歌词字号失败。"))
+}
+
+function onPickWeight(value: string) {
+    void setLyricPrefs({ weight: Number(value) as 500 | 600 | 700 }).catch(() =>
+        toast.error("保存歌词粗细失败。"),
+    )
+}
+
+function onToggleTranslation(value: boolean) {
+    void setLyricPrefs({ showTranslation: value }).catch(() => toast.error("保存译文设置失败。"))
+}
+
+watch(lyricSheetOpen, (open) => {
+    if (!open) return
+    customLyrics.value = hasCustomLyrics()
+    lyricKeyword.value = currentLyricKeyword()
+    lyricCandidates.value = []
+    if (lyricKeyword.value) void runLyricSearch()
+})
+
+watch(
+    () => (player.currentSong ? trackKey(player.currentSong) : ""),
+    () => {
+        customLyrics.value = hasCustomLyrics()
+        if (lyricSheetOpen.value) {
+            lyricKeyword.value = currentLyricKeyword()
+            lyricCandidates.value = []
+            if (lyricKeyword.value) void runLyricSearch()
+        }
+    },
+)
 </script>
 
 <template>
@@ -307,14 +419,14 @@ function resetLyricOffset() {
 
         <AppSheet
             v-model="lyricSheetOpen"
-            title="歌词偏移"
+            title="歌词设置"
             :description="
                 player.currentSong
-                    ? `调整「${player.currentSong.name}」的歌词显示时间，仅对此歌曲生效`
-                    : '调整当前歌曲的歌词显示时间'
+                    ? `调整「${player.currentSong.name}」的歌词与显示效果`
+                    : '调整当前歌曲的歌词显示'
             "
             side="center"
-            :width="380"
+            :width="420"
         >
             <div class="flex flex-col gap-3">
                 <div class="rounded-md border border-border bg-muted/50 px-3 py-3 text-center">
@@ -363,6 +475,117 @@ function resetLyricOffset() {
                 <p class="t-callout text-muted-foreground">
                     偏移范围 -15 秒至 +15 秒，校准值保存在本机并自动按歌曲记忆。
                 </p>
+
+                <div class="border-t border-border pt-3">
+                    <p class="t-headline mb-2 text-foreground">显示偏好</p>
+                    <div class="flex flex-col gap-2.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="t-body text-muted-foreground">歌词字号</span>
+                            <AppSegmented
+                                :model-value="fontScaleValue"
+                                :options="LYRIC_FONT_PRESETS"
+                                size="sm"
+                                aria-label="歌词字号"
+                                @update:model-value="onPickFont"
+                            />
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="t-body text-muted-foreground">字体粗细</span>
+                            <AppSegmented
+                                :model-value="weightValue"
+                                :options="LYRIC_WEIGHT_PRESETS"
+                                size="sm"
+                                aria-label="歌词字体粗细"
+                                @update:model-value="onPickWeight"
+                            />
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="t-body text-muted-foreground">显示译文</span>
+                            <AppSwitch
+                                :model-value="lyricPrefs.showTranslation"
+                                label="显示歌词译文"
+                                @update:model-value="onToggleTranslation"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="border-t border-border pt-3">
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                        <p class="t-headline text-foreground">手动匹配歌词</p>
+                        <AppButton
+                            v-if="customLyrics"
+                            variant="ghost"
+                            size="sm"
+                            :disabled="Boolean(lyricApplying)"
+                            @click="resetLyrics"
+                        >
+                            恢复默认
+                        </AppButton>
+                    </div>
+                    <form class="flex items-center gap-2" @submit.prevent="runLyricSearch">
+                        <AppInput
+                            v-model="lyricKeyword"
+                            placeholder="输入歌曲名或歌手搜索歌词"
+                            aria-label="搜索歌词关键词"
+                            class="min-w-0 flex-1"
+                        />
+                        <AppButton
+                            type="submit"
+                            variant="secondary"
+                            size="md"
+                            :loading="lyricSearching"
+                            :disabled="!lyricKeyword.trim()"
+                            class="shrink-0"
+                        >
+                            <template #icon>
+                                <Search :size="13" />
+                            </template>
+                            搜索
+                        </AppButton>
+                    </form>
+                    <div
+                        v-if="lyricCandidates.length"
+                        class="mt-2 flex max-h-44 flex-col gap-0.5 overflow-y-auto"
+                    >
+                        <button
+                            v-for="candidate in lyricCandidates"
+                            :key="`${candidate.providerId}:${String(candidate.id)}`"
+                            type="button"
+                            class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none transition-colors duration-200 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                            :disabled="Boolean(lyricApplying)"
+                            @click="pickLyric(candidate)"
+                        >
+                            <span class="min-w-0 flex-1">
+                                <span class="t-body block truncate text-foreground">
+                                    {{ candidate.name }}
+                                </span>
+                                <span class="t-subhead block truncate text-muted-foreground">
+                                    {{
+                                        candidate.artists
+                                            .map((artist) => artist.name)
+                                            .join(" / ") || "未知歌手"
+                                    }}
+                                    <template v-if="candidate.album?.name">
+                                        · {{ candidate.album.name }}
+                                    </template>
+                                </span>
+                            </span>
+                            <span
+                                v-if="
+                                    lyricApplying ===
+                                    `${candidate.providerId}:${String(candidate.id)}`
+                                "
+                                class="t-caption shrink-0 text-muted-foreground"
+                            >
+                                加载中…
+                            </span>
+                        </button>
+                    </div>
+                    <p v-else-if="!lyricSearching" class="t-callout mt-2 text-muted-foreground">
+                        搜索并选择一首歌曲的歌词即可覆盖当前歌词显示。
+                    </p>
+                </div>
             </div>
         </AppSheet>
 

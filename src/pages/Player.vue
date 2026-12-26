@@ -4,6 +4,7 @@ import { Music } from "@lucide/vue"
 import { player, seek, seekRelative, toggle } from "@/lib/player"
 import { coverUrl, trackCover } from "@/lib/covers"
 import { loadConfig } from "@/lib/store"
+import { loadLyricPrefs, lyricPrefs } from "@/lib/lyricPrefs"
 import PlayerControls from "@/components/player/PlayerControls.vue"
 import { useVisualMotion } from "@/components/player/visualMotion"
 
@@ -22,7 +23,38 @@ let returnTimer: ReturnType<typeof setTimeout> | null = null
 
 const allLines = computed(() => player.lyrics)
 const currentIdx = computed(() => player.currentLyricIndex)
-const hasTranslations = computed(() => player.lyrics.some((line) => line.translation))
+const hasTranslations = computed(
+    () => lyricPrefs.showTranslation && player.lyrics.some((line) => line.translation),
+)
+const hasWordLyrics = computed(() => player.lyrics.some((line) => line.words?.length))
+const lyricStyle = computed(() => ({
+    "--lyric-scale": String(lyricPrefs.fontScale),
+    "--lyric-weight": String(lyricPrefs.weight),
+    "--lyric-active-weight": String(Math.min(800, lyricPrefs.weight + 100)),
+}))
+const wordClock = ref(0)
+let wordTimer: ReturnType<typeof setInterval> | null = null
+
+function updateWordClock() {
+    const time = player.audio.currentTime
+    wordClock.value = (Number.isFinite(time) ? time : player.currentTime) + player.lyricOffset
+}
+
+function syncWordTimer() {
+    const shouldRun = player.playing && hasWordLyrics.value
+    if (shouldRun && wordTimer === null) {
+        updateWordClock()
+        wordTimer = setInterval(updateWordClock, 80)
+    } else if (!shouldRun && wordTimer !== null) {
+        clearInterval(wordTimer)
+        wordTimer = null
+        updateWordClock()
+    }
+}
+
+function isWordSung(time: number): boolean {
+    return wordClock.value >= time
+}
 
 function autoScroll(smooth = true) {
     if (userScrolling.value || document.hidden) return
@@ -57,6 +89,8 @@ onMounted(() => {
     void loadConfig()
         .then((cfg) => (fluidBg.value = cfg.fluidBg))
         .catch(() => (fluidBg.value = true))
+    void loadLyricPrefs()
+    syncWordTimer()
     autoScroll(false)
     window.addEventListener("keydown", onKeydown)
 })
@@ -64,10 +98,14 @@ onMounted(() => {
 onBeforeUnmount(() => {
     window.removeEventListener("keydown", onKeydown)
     if (returnTimer !== null) clearTimeout(returnTimer)
+    if (wordTimer !== null) clearInterval(wordTimer)
 })
 
 watch([currentIdx, allLines, userScrolling], () => autoScroll(), { flush: "post" })
 watch(motion, () => autoScroll(false), { flush: "post" })
+watch([() => player.playing, hasWordLyrics, () => player.lyricOffset], syncWordTimer, {
+    flush: "post",
+})
 
 // 只监听用户意图：自动滚动产生的 scroll 事件不会抢占后续歌词跟随。
 function onScrollIntent() {
@@ -149,7 +187,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 </script>
 
 <template>
-    <div class="root">
+    <div class="root" :style="lyricStyle">
         <!-- 背景 -->
         <div
             class="bg-cover"
@@ -216,17 +254,36 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
             >
                 <div class="spacer" />
                 <button
-                    v-for="(line, i) in allLines"
-                    :key="i"
+                    v-for="(line, lineIndex) in allLines"
+                    :key="lineIndex"
                     type="button"
                     class="line"
-                    :class="{ 'l--active': !userScrolling && i === currentIdx }"
-                    :aria-current="i === currentIdx ? 'true' : undefined"
+                    :class="{ 'l--active': !userScrolling && lineIndex === currentIdx }"
+                    :aria-current="lineIndex === currentIdx ? 'true' : undefined"
                     @focus="onScrollIntent"
                     @click="onClickLine(line.time)"
                 >
-                    <span class="line-text">{{ line.text }}</span>
-                    <span v-if="line.translation" class="line-translation">
+                    <span class="line-text">
+                        <template v-if="line.words?.length">
+                            <span
+                                v-for="(word, wordIndex) in line.words"
+                                :key="wordIndex"
+                                class="lyric-word"
+                                :class="{
+                                    'is-sung':
+                                        !userScrolling &&
+                                        lineIndex === currentIdx &&
+                                        isWordSung(word.time),
+                                }"
+                                >{{ word.text }}</span
+                            >
+                        </template>
+                        <template v-else>{{ line.text }}</template>
+                    </span>
+                    <span
+                        v-if="lyricPrefs.showTranslation && line.translation"
+                        class="line-translation"
+                    >
                         {{ line.translation }}
                     </span>
                 </button>
@@ -506,11 +563,21 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         font-size 0.36s var(--ease-out);
 }
 .line-text {
-    font-size: clamp(20px, 2.75vw, 28px);
-    font-weight: 600;
+    font-size: calc(clamp(20px, 2.75vw, 28px) * var(--lyric-scale, 1));
+    font-weight: var(--lyric-weight, 600);
     line-height: 1.55;
     letter-spacing: -0.006em;
     text-wrap: pretty;
+}
+.lyric-word {
+    opacity: 1;
+}
+.l--active .lyric-word {
+    opacity: 0.55;
+    transition: opacity 120ms var(--ease-out);
+}
+.l--active .lyric-word.is-sung {
+    opacity: 1;
 }
 .line-translation {
     max-width: 100%;
@@ -529,8 +596,8 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 }
 .l--active .line-text {
     filter: blur(0px);
-    font-size: clamp(28px, 4vw, 40px);
-    font-weight: 700;
+    font-size: calc(clamp(28px, 4vw, 40px) * var(--lyric-scale, 1));
+    font-weight: var(--lyric-active-weight, 700);
     line-height: 1.4;
     letter-spacing: 0;
 }
@@ -585,7 +652,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         min-height: 0;
     }
     .line-text {
-        font-size: clamp(18px, 2.5vw, 24px);
+        font-size: calc(clamp(18px, 2.5vw, 24px) * var(--lyric-scale, 1));
     }
     .line-translation {
         font-size: 14px;
@@ -594,10 +661,16 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         padding: 8px 0;
     }
     .l--active .line-text {
-        font-size: clamp(26px, 3.6vw, 34px);
+        font-size: calc(clamp(26px, 3.6vw, 34px) * var(--lyric-scale, 1));
     }
     .l--active .line-translation {
         font-size: 15px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .l--active .lyric-word {
+        transition: none;
     }
 }
 

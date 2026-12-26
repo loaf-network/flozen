@@ -5,7 +5,7 @@ import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
 import { musicService, NETEASE_PROVIDER_ID, trackKey, type Track } from "./providers"
 import { coverUrl } from "./covers"
 import { parseLyrics, getCurrentLine, type LyricLine } from "./lyrics"
-import { getCachedLyrics, setCachedLyrics } from "./lyricsCache"
+import { deleteCachedLyrics, getCachedLyrics, setCachedLyrics } from "./lyricsCache"
 import { loadConfig, ncmSession, saveConfig } from "./store"
 import { getVipLevel, type VipLevel } from "./ncmActions"
 import { initMedia, updateMedia, clearMedia } from "./smtc"
@@ -283,6 +283,18 @@ const VIP_QUALITY_LIMIT: Record<VipLevel, PlayerState["quality"]> = {
     svip: "jymaster",
 }
 
+function parseProviderLyrics(
+    res: {
+        lrc?: string
+        tlyric?: string
+        yrc?: string
+        ytlyric?: string
+    } | null,
+): LyricLine[] {
+    if (!res) return []
+    return parseLyrics(res.lrc ?? "", res.tlyric, res.yrc, res.ytlyric)
+}
+
 function songTrack(song: SearchSong): Track {
     return {
         id: song.providerTrackId ?? song.id,
@@ -503,6 +515,65 @@ export async function setLyricOffset(offset: number) {
     }
 }
 
+// ── 歌词手动匹配（重选歌词来源） ──
+
+let lyricSourceKey = ""
+
+/** 为当前歌曲重新搜歌词候选（复用当前默认 Provider 的搜索能力）。 */
+export async function searchLyricCandidates(keywords: string, limit = 8): Promise<Track[]> {
+    const keyword = keywords.trim()
+    if (!keyword) return []
+    const providers = await musicService.providers()
+    if (!providers.length) return []
+    let preferred = ""
+    try {
+        preferred = (await loadConfig()).defaultProviderId
+    } catch {
+        preferred = ""
+    }
+    const providerId = providers.some((provider) => provider.id === preferred)
+        ? preferred
+        : (providers.find((provider) => provider.id === NETEASE_PROVIDER_ID)?.id ?? providers[0].id)
+    return musicService.searchLyric(providerId, keyword, limit)
+}
+
+/** 使用候选曲目的歌词替换当前歌曲歌词，并写入本地缓存。 */
+export async function useLyricsCandidate(candidate: Track): Promise<boolean> {
+    const song = player.currentSong
+    if (!song) return false
+    const key = songKey(song)
+    const res = await musicService.lyric(candidate)
+    const lyrics = parseProviderLyrics(res)
+    if (!lyrics.length) return false
+    lyricSourceKey = key
+    setCachedLyrics(key, lyrics)
+    if (player.currentSong && songKey(player.currentSong) === key) {
+        player.lyrics = lyrics
+        syncLyricIndex(true)
+    }
+    return true
+}
+
+/** 放弃手动匹配，重新从歌曲自身 Provider 拉取歌词。 */
+export async function restoreDefaultLyrics(): Promise<void> {
+    const song = player.currentSong
+    if (!song) return
+    const key = songKey(song)
+    lyricSourceKey = ""
+    deleteCachedLyrics(key)
+    const res = await musicService.lyric(songTrack(song)).catch(() => null)
+    if (player.currentSong && songKey(player.currentSong) === key) {
+        const lyrics = parseProviderLyrics(res)
+        if (lyrics.length) setCachedLyrics(key, lyrics)
+        player.lyrics = lyrics
+        syncLyricIndex(true)
+    }
+}
+
+export function hasCustomLyrics(): boolean {
+    return Boolean(player.currentSong && lyricSourceKey === songKey(player.currentSong))
+}
+
 let plannedNextIndex = -1
 let plannedNextKey = ""
 let preloadPrepared = false
@@ -585,9 +656,8 @@ async function preloadNext() {
                 : musicService.lyric(songTrack(song)).catch(() => null),
         ])
         if (preloadingKey !== nextKey || player.quality !== prefQuality) return
-        const lyrics =
-            cachedLyrics ?? (lyricRes ? parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric) : [])
-        if (!cachedLyrics && lyricRes && (lyricRes.lrc || lyricRes.tlyric)) {
+        const lyrics = cachedLyrics ?? (lyricRes ? parseProviderLyrics(lyricRes) : [])
+        if (!cachedLyrics && lyricRes && (lyricRes.lrc || lyricRes.yrc || lyricRes.tlyric)) {
             setCachedLyrics(cacheKey, lyrics)
         }
         const url = urlRes.url
@@ -968,8 +1038,8 @@ async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
             }
             const lyricRes = await musicService.lyric(songTrack(song)).catch(() => null)
             if (seq !== loadSeq || !lyricRes) return
-            const lyrics = parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric)
-            if (lyricRes.lrc || lyricRes.tlyric) setCachedLyrics(cacheKey, lyrics)
+            const lyrics = parseProviderLyrics(lyricRes)
+            if (lyricRes.lrc || lyricRes.yrc || lyricRes.tlyric) setCachedLyrics(cacheKey, lyrics)
             player.lyrics = lyrics
             syncLyricIndex(true)
             return
@@ -999,8 +1069,8 @@ async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
             syncLyricIndex(true)
             return
         }
-        const lyrics = parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric)
-        if (lyricRes.lrc || lyricRes.tlyric) setCachedLyrics(cacheKey, lyrics)
+        const lyrics = parseProviderLyrics(lyricRes)
+        if (lyricRes.lrc || lyricRes.yrc || lyricRes.tlyric) setCachedLyrics(cacheKey, lyrics)
         player.lyrics = lyrics
         syncLyricIndex(true)
     } catch {
