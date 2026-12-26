@@ -18,6 +18,8 @@ export type AccentId = "flozen" | "blue" | "violet" | "green" | "graphite"
 export type Density = "comfortable" | "compact"
 export type TaskbarLyricsPosition = "left" | "center" | "right"
 export type TaskbarLyricsTextStyle = "shadow" | "outline" | "none"
+export type EqualizerPresetId =
+    "flat" | "pop" | "rock" | "jazz" | "classical" | "bass" | "vocal" | "custom"
 
 export const ACCENTS: Record<AccentId, { label: string; light: string; dark: string }> = {
     flozen: { label: "暖红", light: "oklch(0.575 0.19 22)", dark: "oklch(0.665 0.175 22)" },
@@ -55,6 +57,12 @@ const DEFAULTS = {
     taskbarLyricsFontSize: 13,
     taskbarLyricsOpacity: 1,
     taskbarLyricsTextStyle: "shadow" as TaskbarLyricsTextStyle,
+    equalizerEnabled: false,
+    equalizerPreset: "flat" as EqualizerPresetId,
+    equalizerBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as number[],
+    equalizerPreamp: 0,
+    audioOutputDeviceId: "default",
+    crossfadeSeconds: 0,
 }
 
 type Config = typeof DEFAULTS

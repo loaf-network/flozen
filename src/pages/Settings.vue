@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
-import { Info, Palette, Captions, Puzzle, Shield, TriangleAlert, User, Wrench } from "@lucide/vue"
+import {
+    Info,
+    Palette,
+    Captions,
+    Puzzle,
+    Shield,
+    SlidersHorizontal,
+    TriangleAlert,
+    User,
+    Wrench,
+} from "@lucide/vue"
 import { toast } from "vue-sonner"
 import PageHeader from "@/components/kit/PageHeader.vue"
 import AppCard from "@/components/kit/AppCard.vue"
@@ -98,6 +108,20 @@ function go(path: string) {
                     </template>
                     <template #trailing>
                         <span class="text-[12px] text-muted-foreground">{{ themeLabel }}</span>
+                    </template>
+                </AppListRow>
+                <AppListRow
+                    title="音频与音效"
+                    subtitle="均衡器、输出设备与交叉淡入淡出"
+                    chevron
+                    @click="go('/app/settings/audio')"
+                >
+                    <template #leading>
+                        <span
+                            class="grid h-7 w-7 place-items-center rounded-md bg-muted text-muted-foreground"
+                        >
+                            <SlidersHorizontal :size="15" aria-hidden="true" />
+                        </span>
                     </template>
                 </AppListRow>
                 <AppListRow

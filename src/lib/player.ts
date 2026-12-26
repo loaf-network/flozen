@@ -11,6 +11,17 @@ import { getVipLevel, type VipLevel } from "./ncmActions"
 import { initMedia, updateMedia, clearMedia } from "./smtc"
 import { emitPlayerEvent } from "./plugins/events"
 import {
+    applyOutputDeviceToContext,
+    applyOutputDeviceToElement,
+    connectElementToEqualizer,
+    equalizer,
+    getEqualizerAnalyser,
+    hydrateEqualizer,
+    isElementInEqualizerGraph,
+    onEqualizerGraphChange,
+    resumeEqualizerContext,
+} from "./audioFx"
+import {
     loadPlayerSnapshot,
     savePlayerSnapshot,
     savePlaybackPosition,
@@ -20,8 +31,13 @@ import {
     type HistoryEntry,
 } from "./playerPersist"
 
-const audio = new Audio()
-audio.volume = 0.7
+function createAudioElement() {
+    const el = new Audio()
+    el.volume = 0.7
+    return el
+}
+
+let audio = createAudioElement()
 
 initMedia()
 
@@ -108,7 +124,8 @@ const LEVELS_INTERVAL = 50
 type LevelListener = (levels: readonly number[] | null) => void
 interface Spectrum {
     ctx: AudioContext
-    stream: MediaStream
+    stream?: MediaStream
+    ownedCtx: boolean
     analyser: AnalyserNode
     data: Uint8Array
     bands: Map<number, { start: number; end: number; gain: number }[]>
@@ -128,12 +145,17 @@ function stopSpectrum() {
     const old = spectrum
     spectrum = null
     if (!old) return
-    old.stream.getTracks().forEach((track) => track.stop())
-    void old.ctx.close().catch(() => {})
+    old.stream?.getTracks().forEach((track) => track.stop())
+    if (old.ownedCtx) void old.ctx.close().catch(() => {})
     for (const { notify } of levelListeners) notify(null)
 }
 
+function activeFxAnalyser() {
+    return isElementInEqualizerGraph(audio) ? getEqualizerAnalyser() : null
+}
+
 function canSample() {
+    const fx = activeFxAnalyser()
     return (
         levelListeners.size > 0 &&
         !document.hidden &&
@@ -142,11 +164,30 @@ function canSample() {
         !corsRetried &&
         audio.readyState >= 2 &&
         audio.currentSrc === currentAudioSrc &&
-        Boolean(currentAudioSrc && captureStream && AudioContextCtor)
+        Boolean(currentAudioSrc && (fx || (captureStream && AudioContextCtor)))
     )
 }
 
 function createSpectrum() {
+    const fx = activeFxAnalyser()
+    if (fx) {
+        const graph = {
+            ctx: fx.ctx,
+            ownedCtx: false,
+            analyser: fx.analyser,
+            data: new Uint8Array(fx.analyser.frequencyBinCount),
+            bands: new Map(),
+            levels: new Map(),
+        } satisfies Spectrum
+        spectrum = graph
+        if (fx.ctx.state === "suspended") {
+            void fx.ctx.resume().then(
+                () => spectrum === graph && refreshSpectrum(),
+                () => spectrum === graph && stopSpectrum(),
+            )
+        }
+        return
+    }
     if (!captureStream || !AudioContextCtor) return
     let ctx: AudioContext | undefined
     let stream: MediaStream | undefined
@@ -170,6 +211,7 @@ function createSpectrum() {
         const graph = {
             ctx,
             stream,
+            ownedCtx: true,
             analyser,
             data: new Uint8Array(analyser.frequencyBinCount),
             bands: new Map(),
@@ -239,7 +281,9 @@ function sampleSpectrum() {
 
 function refreshSpectrum() {
     if (!canSample()) return stopSpectrum()
-    if (spectrumTimer === null && !captureFailed && captureAttempts < 4) sampleSpectrum()
+    const usingFx = Boolean(activeFxAnalyser())
+    if (spectrumTimer === null && (usingFx || (!captureFailed && captureAttempts < 4)))
+        sampleSpectrum()
 }
 
 export function subscribeAudioLevels(bars: number, notify: LevelListener) {
@@ -252,6 +296,58 @@ export function subscribeAudioLevels(bars: number, notify: LevelListener) {
         if (!levelListeners.size) stopSpectrum()
     }
 }
+
+// ── 均衡器 / 输出设备 ──
+
+let outputDeviceId = "default"
+let eqCorsWarnedFor = ""
+
+function syncEqualizerConnection() {
+    if (!equalizer.enabled) return
+    resumeEqualizerContext()
+    if (audio.crossOrigin === "anonymous" && !corsRetried) {
+        eqCorsWarnedFor = ""
+        connectElementToEqualizer(audio)
+        return
+    }
+    const key = currentAudioSrc || audio.src
+    if (key && eqCorsWarnedFor !== key) {
+        eqCorsWarnedFor = key
+        toast.info("当前音源不支持音效处理，均衡器将在下一首生效。")
+    }
+}
+
+async function applyOutputDevice(el: HTMLAudioElement = audio): Promise<boolean> {
+    try {
+        await applyOutputDeviceToElement(el, outputDeviceId)
+        await applyOutputDeviceToContext(outputDeviceId)
+        return true
+    } catch {
+        return false
+    }
+}
+
+/** 切换音频输出设备；不支持的设备会抛出错误供设置页提示。 */
+export async function setAudioOutputDevice(deviceId: string): Promise<void> {
+    const target = deviceId || "default"
+    const previous = outputDeviceId
+    outputDeviceId = target
+    try {
+        await applyOutputDeviceToElement(audio, target)
+    } catch (error) {
+        outputDeviceId = previous
+        throw error
+    }
+    await applyOutputDeviceToContext(target)
+}
+
+onEqualizerGraphChange(() => {
+    stopSpectrum()
+    captureFailed = false
+    captureAttempts = 0
+    syncEqualizerConnection()
+    refreshSpectrum()
+})
 
 // ── 音质等级 ──
 
@@ -834,8 +930,228 @@ function syncMediaPosition(position: number, state?: { isPlaying?: boolean; dura
     void updateMedia({ position, ...state })
 }
 
+// ── 交叉淡入淡出 ──
+
+interface CrossfadeState {
+    idx: number
+    song: SearchSong
+    url: string
+    quality: PlayerState["quality"]
+    lyrics: LyricLine[]
+    startedAt: number
+    durationMs: number
+    progress: number
+    timer: ReturnType<typeof setInterval> | null
+    fromPreloaded: boolean
+}
+
+let crossfadeSeconds = 0
+let crossfadePreparing = false
+let crossfade: CrossfadeState | null = null
+const fadeAudio = new Audio()
+fadeAudio.preload = "auto"
+
+export function applyCrossfadeSeconds(seconds: number) {
+    const parsed = Number(seconds)
+    crossfadeSeconds = Number.isFinite(parsed) ? Math.min(15, Math.max(0, parsed)) : 0
+    if (crossfadeSeconds <= 0) cancelCrossfade()
+}
+
+export function getCrossfadeSeconds(): number {
+    return crossfadeSeconds
+}
+
+function setCrossfadeProgress(p: number) {
+    const active = crossfade
+    if (!active) return
+    const clamped = Math.min(1, Math.max(0, p))
+    active.progress = clamped
+    const base = player.volume
+    audio.volume = base * Math.cos((clamped * Math.PI) / 2)
+    fadeAudio.volume = base * Math.sin((clamped * Math.PI) / 2)
+}
+
+function syncAudioVolume() {
+    if (crossfade) {
+        setCrossfadeProgress(crossfade.progress)
+        return
+    }
+    audio.volume = player.volume
+}
+
+function stopFadeAudio() {
+    fadeAudio.pause()
+    fadeAudio.removeAttribute("src")
+    fadeAudio.load()
+}
+
+function cancelCrossfade() {
+    crossfadePreparing = false
+    const active = crossfade
+    if (!active) {
+        if (audio.volume !== player.volume) audio.volume = player.volume
+        return
+    }
+    if (active.timer !== null) clearInterval(active.timer)
+    crossfade = null
+    stopFadeAudio()
+    audio.volume = player.volume
+}
+
+function maybeStartCrossfade() {
+    if (crossfade || crossfadePreparing || crossfadeSeconds <= 0) return
+    if (player.repeatMode === "one") return
+    if (audio.paused || audio.ended || audio.seeking || !hasSelectedSource() || !lastPlayedSong)
+        return
+    if (player.queue.length === 0 || player.duration <= 0) return
+    const remaining = player.duration - audio.currentTime
+    if (remaining > crossfadeSeconds || remaining <= 0.2) return
+    const plannedSong = plannedNextIndex >= 0 ? player.queue[plannedNextIndex] : undefined
+    const idx =
+        plannedNextIndex !== -1 && plannedSong && songKey(plannedSong) === plannedNextKey
+            ? plannedNextIndex
+            : pickNextIndex()
+    if (idx === -1) return
+    const nextSong = player.queue[idx]
+    if (!nextSong || songKey(nextSong) === songKey(lastPlayedSong)) return
+    crossfadePreparing = true
+    void beginCrossfade(idx, nextSong)
+}
+
+async function beginCrossfade(idx: number, song: SearchSong) {
+    const key = songKey(song)
+    let resolved: {
+        url: string
+        quality: PlayerState["quality"]
+        lyrics: LyricLine[]
+        fromPreloaded: boolean
+    }
+    try {
+        if (preloaded?.songKey === key && preloaded.prefQuality === player.quality) {
+            resolved = {
+                url: preloaded.url,
+                quality: preloaded.quality,
+                lyrics: preloaded.lyrics,
+                fromPreloaded: true,
+            }
+        } else {
+            const res = await fetchSongUrl(song)
+            resolved = {
+                url: res.url ?? "",
+                quality: res.quality,
+                lyrics: getCachedLyrics(key) ?? [],
+                fromPreloaded: false,
+            }
+        }
+    } catch {
+        crossfadePreparing = false
+        return
+    }
+    if (!crossfadePreparing) return
+    crossfadePreparing = false
+    if (!resolved.url || audio.paused || audio.ended || !hasSelectedSource() || !lastPlayedSong)
+        return
+    const { url, quality, lyrics, fromPreloaded } = resolved
+    const remainingMs = Math.max(0, player.duration - audio.currentTime) * 1000
+    const fadeMs = Math.min(crossfadeSeconds * 1000, remainingMs)
+    if (fadeMs < 500) return
+    if (audio.crossOrigin === "anonymous") fadeAudio.crossOrigin = "anonymous"
+    else fadeAudio.removeAttribute("crossorigin")
+    if (isElementInEqualizerGraph(audio) && getEqualizerAnalyser()) {
+        connectElementToEqualizer(fadeAudio)
+    }
+    fadeAudio.src = url
+    fadeAudio.currentTime = 0
+    fadeAudio.volume = 0
+    const next: CrossfadeState = {
+        idx,
+        song,
+        url,
+        quality,
+        lyrics,
+        startedAt: nowMs(),
+        durationMs: fadeMs,
+        progress: 0,
+        timer: null,
+        fromPreloaded,
+    }
+    crossfade = next
+    setCrossfadeProgress(0)
+    next.timer = setInterval(tickCrossfade, 50)
+    void fadeAudio.play().catch(() => {
+        if (crossfade === next) cancelCrossfade()
+    })
+    tickCrossfade()
+}
+
+function tickCrossfade() {
+    const active = crossfade
+    if (!active) return
+    if (audio.ended) {
+        finishCrossfade(active)
+        return
+    }
+    const p = (nowMs() - active.startedAt) / active.durationMs
+    if (p >= 1) {
+        finishCrossfade(active)
+        return
+    }
+    setCrossfadeProgress(p)
+}
+
+function finishCrossfade(active: CrossfadeState) {
+    if (crossfade !== active) return
+    if (active.timer !== null) clearInterval(active.timer)
+    crossfade = null
+    const fadeTime = Number.isFinite(fadeAudio.currentTime)
+        ? fadeAudio.currentTime
+        : active.durationMs / 1000
+    const duration = active.song.dt > 0 ? active.song.dt / 1000 : fadeTime
+    const seekTo = clampTime(fadeTime, duration)
+    stopFadeAudio()
+    audio.volume = player.volume
+    const prevSong = player.currentSong
+    if (prevSong && songKey(prevSong) !== songKey(active.song)) pushBackStack(prevSong)
+    player.queueIndex = active.idx
+    player.currentSong = active.song
+    preloaded = null
+    preloadFailedKey = ""
+    playedShuffleIds.add(songKey(active.song))
+    invalidatePlan()
+    audioRetryKey = ""
+    const seq = ++loadSeq
+    player.loading = false
+    activateTrack(active.song, active.url, active.quality, seekTo, active.lyrics)
+    if (active.lyrics.length === 0) {
+        const key = songKey(active.song)
+        const cached = getCachedLyrics(key)
+        if (cached) {
+            player.lyrics = cached
+            syncLyricIndex(true)
+        } else {
+            void fetchLyricsFor(active.song, seq)
+        }
+    }
+}
+
+async function fetchLyricsFor(song: SearchSong, seq: number) {
+    const key = songKey(song)
+    const lyricRes = await musicService.lyric(songTrack(song)).catch(() => null)
+    if (seq !== loadSeq) return
+    if (!player.currentSong || songKey(player.currentSong) !== key) return
+    if (!lyricRes) {
+        player.lyrics = []
+        syncLyricIndex(true)
+        return
+    }
+    const lyrics = parseProviderLyrics(lyricRes)
+    if (lyricRes.lrc || lyricRes.yrc || lyricRes.tlyric) setCachedLyrics(key, lyrics)
+    player.lyrics = lyrics
+    syncLyricIndex(true)
+}
+
 // 播放时钟由媒体元素提供，和 WebView 的刷新率、可视化动画无关。
-audio.addEventListener("timeupdate", () => {
+function onAudioTimeUpdate() {
     publishProgress()
     if (audio.paused || audio.ended || audio.seeking || !hasSelectedSource() || !lastPlayedSong)
         return
@@ -852,9 +1168,10 @@ audio.addEventListener("timeupdate", () => {
         (player.duration - position <= 30 || position >= 15)
     )
         void preloadNext()
-})
+    maybeStartCrossfade()
+}
 
-audio.addEventListener("loadedmetadata", () => {
+function onAudioLoadedMetadata() {
     if (!hasSelectedSource()) return
     if (pendingSeek !== null) {
         const requested = pendingSeek
@@ -863,63 +1180,64 @@ audio.addEventListener("loadedmetadata", () => {
     }
     publishProgress(true)
     syncMediaPosition(audio.currentTime, { duration: player.duration })
-})
-audio.addEventListener("durationchange", () => publishProgress(true))
-audio.addEventListener("seeked", () => {
+}
+
+function onAudioDurationChange() {
+    publishProgress(true)
+}
+
+function onAudioSeeked() {
     if (!hasSelectedSource()) return
     publishProgress(true)
     syncMediaPosition(audio.currentTime)
     scheduleSeekPersist()
-})
-audio.addEventListener("play", () => {
+}
+
+function onAudioPlay() {
     player.playing = !audio.paused
     publishProgress(true)
     if (!audio.paused) {
         emitPlayerEvent({ type: "play", song: lastPlayedSong })
         void updateMedia({ isPlaying: true })
+        if (equalizer.enabled) resumeEqualizerContext()
     }
-})
-audio.addEventListener("playing", refreshSpectrum)
-audio.addEventListener("waiting", stopSpectrum)
-audio.addEventListener("pause", () => {
+}
+
+function onAudioPlaying() {
+    refreshSpectrum()
+}
+
+function onAudioWaiting() {
+    stopSpectrum()
+}
+
+function onAudioPause() {
     if (!audio.paused) return // 上一音源的 pause 事件可能已经排队
+    if (audio.ended && crossfade) return // 正常播完交由 ended 完成交叉淡入淡出
     player.playing = false
     emitPlayerEvent({ type: "pause", song: lastPlayedSong })
     stopSpectrum()
     publishProgress(true)
+    if (!audio.ended && crossfade) cancelCrossfade()
     if (!lastPlayedSong || !currentAudioSrc) return
     syncMediaPosition(audio.currentTime, { isPlaying: false })
     if (hasSelectedSource()) persistPosition(true)
-})
-audio.addEventListener("ended", () => {
+}
+
+function onAudioEnded() {
     if (!audio.ended) return
+    if (crossfade) {
+        finishCrossfade(crossfade)
+        return
+    }
     player.playing = false
     stopSpectrum()
     publishProgress(true)
     next()
-})
+}
 
-document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-        stopSpectrum()
-        if (
-            saveTimer !== null ||
-            seekSaveTimer !== null ||
-            (!audio.paused && hasSelectedSource())
-        ) {
-            persistPosition(true)
-        }
-    } else {
-        publishProgress(true)
-        refreshSpectrum()
-    }
-})
-window.addEventListener("pagehide", () => {
-    if (saveTimer !== null || seekSaveTimer !== null || (!audio.paused && hasSelectedSource())) {
-        persistPosition(true)
-    }
-})
-audio.addEventListener("error", () => {
+function onAudioError() {
+    if (crossfade) cancelCrossfade()
     // CORS 模式的媒体加载失败（常见于不返回 ACAO 的第三方源）：自动去掉 crossOrigin
     // 重载同一地址，宁可没有频谱也不能没声音；每个源只降级一次。
     const failedSrc = audio.src
@@ -932,11 +1250,16 @@ audio.addEventListener("error", () => {
         corsRetried = true
         stopSpectrum()
         pendingSeek = selectedTime()
-        audio.removeAttribute("crossorigin")
-        audio.src = failedSrc
-        currentAudioSrc = audio.src
-        audio.load()
-        audio.play().catch(() => {})
+        if (isElementInEqualizerGraph(audio)) {
+            // 已绑定 Web Audio 的元素去掉 crossOrigin 后会静音，重建未绑定元素并临时旁路均衡器。
+            replaceAudioAfterCorsFallback(failedSrc)
+        } else {
+            audio.removeAttribute("crossorigin")
+            audio.src = failedSrc
+            currentAudioSrc = audio.src
+            audio.load()
+        }
+        void audio.play().catch(() => {})
         return
     }
     stopSpectrum()
@@ -958,6 +1281,73 @@ audio.addEventListener("error", () => {
         toast.error("歌曲播放失败，请稍后重试。")
     }
     player.loading = false
+}
+
+function replaceAudioAfterCorsFallback(failedSrc: string) {
+    const old = audio
+    detachAudioListeners(old)
+    old.pause()
+    old.removeAttribute("src")
+    old.load()
+    const next = createAudioElement()
+    next.volume = player.volume
+    next.removeAttribute("crossorigin")
+    attachAudioListeners(next)
+    audio = next
+    player.audio = next
+    void applyOutputDevice(next)
+    next.src = failedSrc
+    currentAudioSrc = next.src
+    next.load()
+}
+
+function attachAudioListeners(el: HTMLAudioElement) {
+    el.addEventListener("timeupdate", onAudioTimeUpdate)
+    el.addEventListener("loadedmetadata", onAudioLoadedMetadata)
+    el.addEventListener("durationchange", onAudioDurationChange)
+    el.addEventListener("seeked", onAudioSeeked)
+    el.addEventListener("play", onAudioPlay)
+    el.addEventListener("playing", onAudioPlaying)
+    el.addEventListener("waiting", onAudioWaiting)
+    el.addEventListener("pause", onAudioPause)
+    el.addEventListener("ended", onAudioEnded)
+    el.addEventListener("error", onAudioError)
+}
+
+function detachAudioListeners(el: HTMLAudioElement) {
+    el.removeEventListener("timeupdate", onAudioTimeUpdate)
+    el.removeEventListener("loadedmetadata", onAudioLoadedMetadata)
+    el.removeEventListener("durationchange", onAudioDurationChange)
+    el.removeEventListener("seeked", onAudioSeeked)
+    el.removeEventListener("play", onAudioPlay)
+    el.removeEventListener("playing", onAudioPlaying)
+    el.removeEventListener("waiting", onAudioWaiting)
+    el.removeEventListener("pause", onAudioPause)
+    el.removeEventListener("ended", onAudioEnded)
+    el.removeEventListener("error", onAudioError)
+}
+
+attachAudioListeners(audio)
+
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+        stopSpectrum()
+        if (
+            saveTimer !== null ||
+            seekSaveTimer !== null ||
+            (!audio.paused && hasSelectedSource())
+        ) {
+            persistPosition(true)
+        }
+    } else {
+        publishProgress(true)
+        refreshSpectrum()
+    }
+})
+window.addEventListener("pagehide", () => {
+    if (saveTimer !== null || seekSaveTimer !== null || (!audio.paused && hasSelectedSource())) {
+        persistPosition(true)
+    }
 })
 
 function rollbackCurrentSong() {
@@ -979,13 +1369,26 @@ function activateTrack(
     lyrics: LyricLine[] = [],
 ) {
     stopSpectrum()
+    cancelCrossfade()
     captureFailed = false
     captureAttempts = 0
     corsRetried = false
-    if (captureStream && AudioContextCtor) audio.crossOrigin = "anonymous"
+    eqCorsWarnedFor = ""
+    syncAudioVolume()
+    const needsCors = Boolean(
+        (captureStream && AudioContextCtor) ||
+        isElementInEqualizerGraph(audio) ||
+        equalizer.enabled,
+    )
+    if (needsCors) audio.crossOrigin = "anonymous"
     else audio.removeAttribute("crossorigin")
     audio.src = url
     currentAudioSrc = audio.src
+    if (equalizer.enabled) {
+        resumeEqualizerContext()
+        connectElementToEqualizer(audio)
+    }
+    void applyOutputDevice()
 
     lastPlayedSong = song
     emitPlayerEvent({ type: "song-change", song })
@@ -1014,6 +1417,7 @@ function activateTrack(
 
 async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
     if (!isRetry) audioRetryKey = ""
+    cancelCrossfade()
     const seq = ++loadSeq
     player.loading = true
     playedShuffleIds.add(songKey(song))
@@ -1157,6 +1561,7 @@ export async function playQueue(songs: SearchSong[], startIndex = 0) {
 }
 
 export function pause() {
+    cancelCrossfade()
     audio.pause()
 }
 
@@ -1186,6 +1591,7 @@ function restartCurrentTrack() {
 
 export function next() {
     if (player.queue.length === 0) return
+    cancelCrossfade()
     if (player.repeatMode === "one" && player.currentSong) {
         restartCurrentTrack()
         return
@@ -1211,6 +1617,7 @@ export function next() {
 
 export function prev() {
     if (player.queue.length === 0) return
+    cancelCrossfade()
     let idx = popPreviousIndex()
     if (idx === -1) {
         idx = player.shuffle
@@ -1227,6 +1634,7 @@ export function prev() {
 
 export function seek(time: number) {
     if (!player.currentSong || !Number.isFinite(time)) return
+    if (crossfade) cancelCrossfade()
     const position = clampTime(time)
     if (!currentAudioSrc) {
         resumeTime = position
@@ -1253,7 +1661,7 @@ export function seekRelative(seconds: number) {
 
 export function setVolume(vol: number) {
     player.volume = Math.max(0, Math.min(1, vol))
-    audio.volume = player.volume
+    syncAudioVolume()
 }
 
 export function setQuality(q: PlayerState["quality"]) {
@@ -1358,6 +1766,7 @@ export function moveQueueItem(from: number, to: number) {
 }
 
 export function clearQueue() {
+    cancelCrossfade()
     ++loadSeq
     player.queue = []
     player.queueIndex = -1
@@ -1412,3 +1821,25 @@ export function formatTime(seconds: number) {
     const s = Math.floor(seconds % 60)
     return `${m}:${String(s).padStart(2, "0")}`
 }
+
+async function loadAudioSettings() {
+    try {
+        const cfg = await loadConfig()
+        outputDeviceId =
+            typeof cfg.audioOutputDeviceId === "string" && cfg.audioOutputDeviceId
+                ? cfg.audioOutputDeviceId
+                : "default"
+        applyCrossfadeSeconds(cfg.crossfadeSeconds)
+        hydrateEqualizer({
+            enabled: cfg.equalizerEnabled,
+            preset: cfg.equalizerPreset,
+            bands: cfg.equalizerBands,
+            preamp: cfg.equalizerPreamp,
+        })
+        void applyOutputDevice()
+    } catch {
+        /* 无 Store 的浏览器预览环境保持默认音频设置 */
+    }
+}
+
+void loadAudioSettings()
