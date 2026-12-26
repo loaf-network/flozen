@@ -3,6 +3,7 @@ import SongCard from "./SongCard.vue"
 import AppSkeleton from "@/components/kit/AppSkeleton.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
 import type { SearchSong } from "@/lib/api"
+import { trackKey } from "@/lib/providers"
 
 withDefaults(
     defineProps<{
@@ -11,6 +12,7 @@ withDefaults(
         loadingMore?: boolean
         hasMore?: boolean
         likedIds?: number[]
+        likedKeys?: string[]
         showMenu?: boolean
         skeletonCount?: number
     }>(),
@@ -19,6 +21,7 @@ withDefaults(
         loadingMore: false,
         hasMore: true,
         likedIds: () => [],
+        likedKeys: () => [],
         showMenu: true,
         skeletonCount: 8,
     },
@@ -49,9 +52,9 @@ const emit = defineEmits<{
         >
             <SongCard
                 v-for="song in songs"
-                :key="song.id"
+                :key="trackKey(song)"
                 :song="song"
-                :liked="likedIds.includes(song.id)"
+                :liked="likedIds.includes(song.id) || likedKeys.includes(trackKey(song))"
                 :show-menu="showMenu"
                 @play="emit('play', $event)"
                 @menu="(key, s) => emit('menu', key, s)"

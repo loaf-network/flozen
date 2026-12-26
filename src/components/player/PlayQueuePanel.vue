@@ -9,6 +9,8 @@ import {
     moveQueueItem,
     formatTime,
 } from "@/lib/player"
+import { trackCover } from "@/lib/covers"
+import { trackKey } from "@/lib/providers"
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ "update:open": [v: boolean] }>()
@@ -133,7 +135,7 @@ async function removeAt(index: number) {
                         </div>
                         <div
                             v-for="(song, i) in player.queue"
-                            :key="song.id"
+                            :key="trackKey(song)"
                             :class="[
                                 'queue-item',
                                 i === player.queueIndex && 'queue-item--active',
@@ -154,7 +156,7 @@ async function removeAt(index: number) {
                             >
                                 <img
                                     v-if="song.al.picUrl"
-                                    :src="`${song.al.picUrl}?param=80y80`"
+                                    :src="trackCover(song, 80)"
                                     alt=""
                                     loading="lazy"
                                     decoding="async"

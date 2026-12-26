@@ -1,5 +1,6 @@
 import { load } from "@tauri-apps/plugin-store"
 import type { SearchSong } from "./api"
+import { trackKey } from "./providers/identity"
 
 export interface PlayerSnapshot {
     queue: SearchSong[]
@@ -20,6 +21,7 @@ export interface HistoryEntry {
 interface PlaybackPosition {
     positionKey?: string
     songId: number
+    songTrackKey?: string
     seconds: number
 }
 
@@ -61,6 +63,7 @@ export async function loadPlayerSnapshot(): Promise<PlayerSnapshot | null> {
                 position &&
                 position.positionKey === snap.positionKey &&
                 position.songId === song.id &&
+                (!position.songTrackKey || position.songTrackKey === trackKey(song)) &&
                 Number.isFinite(position.seconds) &&
                 position.seconds >= 0
             ) {
@@ -85,8 +88,17 @@ export function savePlayerSnapshot(snap: PlayerSnapshot) {
     })
 }
 
-export function savePlaybackPosition(songId: number, seconds: number, flush = false) {
-    const position: PlaybackPosition = { positionKey, songId, seconds }
+export function savePlaybackPosition(
+    song: Pick<SearchSong, "id" | "providerId" | "providerTrackId">,
+    seconds: number,
+    flush = false,
+) {
+    const position: PlaybackPosition = {
+        positionKey,
+        songId: song.id,
+        songTrackKey: trackKey(song),
+        seconds,
+    }
     return enqueueWrite(async () => {
         const s = await getPositionStore()
         await s.set("position", position)

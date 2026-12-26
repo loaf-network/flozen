@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router"
 import { ArrowRight, Search } from "@lucide/vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import type { NcmRecommendedPlaylist } from "@/lib/api/ncm"
+import { coverUrl } from "@/lib/covers"
 import type { RecommendationAudience } from "./types"
 
 const props = defineProps<{
@@ -11,10 +12,7 @@ const props = defineProps<{
     featured: NcmRecommendedPlaylist | null
 }>()
 
-const coverSrc = computed(() => {
-    const cover = props.featured?.cover
-    return cover && !cover.includes("?") ? `${cover}?param=400y400` : cover
-})
+const coverSrc = computed(() => coverUrl(props.featured?.cover, 400))
 </script>
 
 <template>

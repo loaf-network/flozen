@@ -2,6 +2,8 @@
 import { computed } from "vue"
 import { Play, Pause, MoreHorizontal, Heart } from "@lucide/vue"
 import { player } from "@/lib/player"
+import { trackCover } from "@/lib/covers"
+import { trackKey } from "@/lib/providers"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppMenu from "@/components/kit/AppMenu.vue"
 import type { SearchSong } from "@/lib/api"
@@ -17,11 +19,13 @@ const emit = defineEmits<{
     menu: [key: string, song: SearchSong]
 }>()
 
-const active = computed(() => player.currentSong?.id === props.song.id)
+const active = computed(() =>
+    Boolean(player.currentSong && trackKey(player.currentSong) === trackKey(props.song)),
+)
 const playing = computed(() => active.value && player.playing)
 
 const artists = computed(() => props.song.ar.map((a) => a.name).join(" / ") || "未知歌手")
-const cover = computed(() => `${props.song.al.picUrl}?param=400y400`)
+const cover = computed(() => trackCover(props.song, 400))
 
 const menuItems = computed(() => [
     { key: "play", label: "立即播放" },

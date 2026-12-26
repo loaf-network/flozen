@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue"
+import { computed, ref, watch } from "vue"
 import { toast } from "vue-sonner"
 import { ListPlus, Music, Plus } from "@lucide/vue"
 import AppSheet from "@/components/kit/AppSheet.vue"
@@ -10,37 +10,57 @@ import AppSpinner from "@/components/kit/AppSpinner.vue"
 import AppEmpty from "@/components/kit/AppEmpty.vue"
 import AppTag from "@/components/kit/AppTag.vue"
 import { getMyPlaylists, addSongToPlaylist, createPlaylistAndAdd } from "@/lib/ncmActions"
+import { coverUrl } from "@/lib/covers"
 import { musicService, NETEASE_PROVIDER_ID, trackIdForProvider } from "@/lib/providers"
+import {
+    LOCAL_PROVIDER_ID,
+    addSongToLocalPlaylist,
+    createLocalPlaylist,
+    loadLocalLibrary,
+    localPlaylists,
+    toLocalPlaylistSimple,
+} from "@/lib/localLibrary"
 import type { PlaylistSimple, SearchSong } from "@/lib/api"
 
 const props = defineProps<{ song: SearchSong | null }>()
 const open = defineModel<boolean>("open", { default: false })
 
-const playlists = ref<PlaylistSimple[]>([])
+const onlinePlaylists = ref<PlaylistSimple[]>([])
 const providerNames = ref<Record<string, string>>({})
+const ncmAvailable = ref(false)
+const ncmError = ref("")
 const loading = ref(false)
-const error = ref("")
 const newName = ref("")
 const creating = ref(false)
+
+const localItems = computed<PlaylistSimple[]>(() => localPlaylists.map(toLocalPlaylistSimple))
+
+const allPlaylists = computed<PlaylistSimple[]>(() => [
+    ...localItems.value,
+    ...onlinePlaylists.value,
+])
 
 watch(open, async (v) => {
     if (!v) return
     loading.value = true
-    error.value = ""
+    ncmError.value = ""
     newName.value = ""
+    void loadLocalLibrary()
     try {
         const providers = await musicService.providers()
         providerNames.value = Object.fromEntries(
             providers.map((provider) => [provider.id, provider.name]),
         )
-        if (!providers.some((provider) => provider.id === NETEASE_PROVIDER_ID)) {
-            playlists.value = []
-            error.value = "需要安装并启用网易云音乐插件"
+        ncmAvailable.value = providers.some((provider) => provider.id === NETEASE_PROVIDER_ID)
+        if (!ncmAvailable.value) {
+            onlinePlaylists.value = []
+            ncmError.value = "需要安装并启用网易云音乐插件"
             return
         }
-        playlists.value = await getMyPlaylists()
+        onlinePlaylists.value = await getMyPlaylists()
     } catch {
-        error.value = "请先登录网易云账号"
+        onlinePlaylists.value = []
+        ncmError.value = "请先登录网易云账号"
     } finally {
         loading.value = false
     }
@@ -48,7 +68,9 @@ watch(open, async (v) => {
 
 function providerBadge(playlist: PlaylistSimple): string {
     const providerId = playlist.providerId?.trim()
-    if (!providerId || providerId === NETEASE_PROVIDER_ID) return ""
+    if (!providerId) return ""
+    if (providerId === LOCAL_PROVIDER_ID) return "本地"
+    if (providerId === NETEASE_PROVIDER_ID) return ""
     return providerNames.value[providerId] ?? providerId
 }
 
@@ -60,15 +82,27 @@ function neteaseSongId(song: SearchSong): number | undefined {
     return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
-async function addTo(pid: number) {
+async function addTo(playlist: PlaylistSimple) {
     if (!props.song) return
+    if (playlist.providerId === LOCAL_PROVIDER_ID) {
+        const result = addSongToLocalPlaylist(playlist.id, props.song)
+        if (result === "duplicate") {
+            toast.info("这首歌已在歌单中。")
+            return
+        }
+        if (result === "added") {
+            toast.success("已添加到歌单。")
+            open.value = false
+        }
+        return
+    }
     const songId = neteaseSongId(props.song)
     if (!songId) {
         toast.error("这首歌暂未匹配到网易云音源，无法加入网易云歌单。")
         return
     }
     try {
-        await addSongToPlaylist(pid, songId)
+        await addSongToPlaylist(playlist.id, songId)
         toast.success("已添加到歌单。")
         open.value = false
     } catch (e) {
@@ -82,13 +116,21 @@ async function addTo(pid: number) {
 async function createAndAdd() {
     const name = newName.value.trim()
     if (!name || !props.song) return
-    const songId = neteaseSongId(props.song)
-    if (!songId) {
-        toast.error("这首歌暂未匹配到网易云音源，无法加入网易云歌单。")
-        return
-    }
     creating.value = true
     try {
+        if (!ncmAvailable.value) {
+            const created = createLocalPlaylist(name)
+            if (!created) return
+            addSongToLocalPlaylist(created.id, props.song)
+            toast.success(`已创建本地歌单「${name}」并添加歌曲。`)
+            open.value = false
+            return
+        }
+        const songId = neteaseSongId(props.song)
+        if (!songId) {
+            toast.error("这首歌暂未匹配到网易云音源，无法加入网易云歌单。")
+            return
+        }
         await createPlaylistAndAdd(name, songId)
         toast.success(`已创建歌单「${name}」并添加歌曲。`)
         open.value = false
@@ -116,15 +158,11 @@ async function createAndAdd() {
                 <AppSpinner :size="18" class="text-muted-foreground" />
             </div>
 
-            <p v-else-if="error" class="t-callout py-8 text-center text-muted-foreground">
-                {{ error }}
-            </p>
-
             <template v-else>
                 <AppEmpty
-                    v-if="!playlists.length"
+                    v-if="!allPlaylists.length"
                     title="暂无歌单"
-                    description="在下方新建一个歌单"
+                    :description="ncmError || '在下方新建一个歌单'"
                 >
                     <template #icon>
                         <Music :size="18" />
@@ -133,16 +171,16 @@ async function createAndAdd() {
 
                 <div v-else class="grid grid-cols-2 gap-2.5">
                     <button
-                        v-for="p in playlists"
-                        :key="p.id"
+                        v-for="p in allPlaylists"
+                        :key="`${p.providerId ?? 'netease'}-${p.id}`"
                         type="button"
                         :title="p.name"
                         :aria-label="`将歌曲添加到歌单「${p.name}」`"
                         class="group flex min-h-16 min-w-0 items-center gap-2.5 rounded-md border border-border bg-muted/50 p-2.5 text-left transition-colors duration-150 hover:bg-accent"
-                        @click="addTo(p.id)"
+                        @click="addTo(p)"
                     >
                         <AppCover
-                            :src="p.coverImgUrl ? `${p.coverImgUrl}?param=80y80` : null"
+                            :src="coverUrl(p.coverImgUrl, 80, p.providerId)"
                             :alt="p.name"
                             rounded="sm"
                             :icon-size="18"

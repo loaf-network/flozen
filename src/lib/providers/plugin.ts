@@ -1,4 +1,5 @@
 import { callPlugin, type PluginInfo } from "@/lib/plugins"
+import { NETEASE_PROVIDER_ID } from "./netease"
 import type {
     MusicProvider,
     ProviderArtist,
@@ -82,6 +83,20 @@ function normalizeTrack(value: unknown, providerId: string): Track | null {
     }
 }
 
+function parseTrackList(result: unknown, providerId: string): Track[] {
+    const record = asRecord(result)
+    const source = Array.isArray(result)
+        ? result
+        : Array.isArray(record.tracks)
+          ? record.tracks
+          : Array.isArray(record.songs)
+            ? record.songs
+            : []
+    return source
+        .map((item) => normalizeTrack(item, providerId))
+        .filter((track): track is Track => track !== null)
+}
+
 /** 用户 Node 插件 Provider 的适配器；动作参数和返回值见 prompts/PLUGIN_API.md。 */
 export class PluginProvider implements MusicProvider {
     readonly id: string
@@ -106,20 +121,71 @@ export class PluginProvider implements MusicProvider {
             offset: options.offset,
         })
         const record = asRecord(result)
-        const source = Array.isArray(result)
-            ? result
-            : Array.isArray(record.tracks)
-              ? record.tracks
-              : Array.isArray(record.songs)
-                ? record.songs
-                : []
-        const tracks = source
-            .map((item) => normalizeTrack(item, this.id))
-            .filter((track): track is Track => track !== null)
+        const tracks = parseTrackList(result, this.id)
         return {
             tracks,
             total: typeof record.total === "number" ? record.total : tracks.length,
         }
+    }
+
+    private async compatRequest(path: string, params: Record<string, string>): Promise<unknown> {
+        return callPlugin<unknown>(this.id, "request", { path, params })
+    }
+
+    async suggest(keywords: string): Promise<Track[]> {
+        const keyword = keywords.trim()
+        if (!keyword) return []
+        if (this.capabilities.includes("suggest")) {
+            const result = await callPlugin<unknown>(this.id, "suggest", { keywords: keyword })
+            return parseTrackList(result, this.id)
+        }
+        if (this.id !== NETEASE_PROVIDER_ID) return []
+        const raw = asRecord(await this.compatRequest("/search/suggest", { keywords: keyword }))
+        const result = asRecord(raw.result)
+        const songs = Array.isArray(result.songs) ? result.songs : []
+        return songs
+            .map((item) => normalizeTrack(item, this.id))
+            .filter((track): track is Track => track !== null)
+    }
+
+    async hotSearch(): Promise<string[]> {
+        if (this.capabilities.includes("hot_search")) {
+            const result = await callPlugin<unknown>(this.id, "hot_search", {})
+            const list = Array.isArray(result) ? result : asRecord(result).keywords
+            if (!Array.isArray(list)) return []
+            return list
+                .map((item) =>
+                    typeof item === "string" ? item : String(asRecord(item).keyword ?? ""),
+                )
+                .map((item) => item.trim())
+                .filter(Boolean)
+        }
+        if (this.id !== NETEASE_PROVIDER_ID) return []
+        const raw = asRecord(await this.compatRequest("/search/hot/detail", {}))
+        const data = Array.isArray(raw.data) ? raw.data : []
+        if (data.length) {
+            return data
+                .map((item) => String(asRecord(item).searchWord ?? "").trim())
+                .filter(Boolean)
+        }
+        const hots = asRecord(raw.result).hots
+        return (Array.isArray(hots) ? hots : [])
+            .map((item) => String(asRecord(item).first ?? "").trim())
+            .filter(Boolean)
+    }
+
+    async songDetail(ids: Array<string | number>): Promise<Track[]> {
+        if (!ids.length) return []
+        if (this.capabilities.includes("song_detail")) {
+            const result = await callPlugin<unknown>(this.id, "song_detail", { ids })
+            return parseTrackList(result, this.id)
+        }
+        if (this.id !== NETEASE_PROVIDER_ID) return []
+        const raw = await this.compatRequest("/song/detail", { ids: ids.join(",") })
+        const songs = asRecord(raw).songs
+        return (Array.isArray(songs) ? songs : [])
+            .map((item) => normalizeTrack(item, this.id))
+            .filter((track): track is Track => track !== null)
     }
 
     async songUrl(
@@ -159,6 +225,20 @@ export class PluginProvider implements MusicProvider {
                 : typeof tlyricRecord.lyric === "string"
                   ? tlyricRecord.lyric
                   : undefined
-        return { lrc, tlyric }
+        const yrcRecord = asRecord(record.yrc)
+        const yrc =
+            typeof record.yrc === "string"
+                ? record.yrc
+                : typeof yrcRecord.lyric === "string"
+                  ? yrcRecord.lyric
+                  : undefined
+        const ytlyricRecord = asRecord(record.ytlric)
+        const ytlyric =
+            typeof record.ytlric === "string"
+                ? record.ytlric
+                : typeof ytlyricRecord.lyric === "string"
+                  ? ytlyricRecord.lyric
+                  : undefined
+        return { lrc, tlyric, yrc, ytlyric }
     }
 }

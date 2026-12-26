@@ -2,6 +2,7 @@
 import { computed } from "vue"
 import { RouterLink } from "vue-router"
 import AppCover from "@/components/kit/AppCover.vue"
+import { coverUrl } from "@/lib/covers"
 
 const props = withDefaults(
     defineProps<{
@@ -16,10 +17,7 @@ const props = withDefaults(
 const to = computed(() => `/app/playlists/${props.id}`)
 
 // 网易云图片地址统一带尺寸参数，避免拉取原始大图
-const src = computed(() => {
-    if (!props.cover) return null
-    return props.cover.includes("?") ? props.cover : `${props.cover}?param=400y400`
-})
+const src = computed(() => (props.cover ? coverUrl(props.cover, 400) : null))
 
 // 播放量以万为单位展示（如 12.3万），与网易云客户端一致
 const plays = computed(() => {

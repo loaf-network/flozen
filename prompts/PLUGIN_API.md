@@ -90,9 +90,17 @@ module.exports = {
 
 - `search`：`{ keywords, limit?, offset? }` → `{ tracks: Track[], total?: number }`
 - `song_url`：`{ id, quality? }` → `{ url: string | null, br?: number, fee?: number }`
-- `lyric`：`{ id }` → `{ lrc: string, tlyric?: string }`
+- `lyric`：`{ id }` → `{ lrc: string, tlyric?: string, yrc?: string, ytlyric?: string }`
 
-统一 `Track` 形状：
+以下为可选能力，按需实现并在 `plugin.json` 的 `capabilities` 中声明同名能力标签：
+
+- `suggest`（能力标签 `suggest`）：`{ keywords }` → `Track[]` 或 `{ tracks: Track[] }`
+- `hot_search`（能力标签 `hot_search`）：`{}` → `string[]` 或 `{ keywords: string[] }`
+- `song_detail`（能力标签 `song_detail`）：`{ ids }` → `Track[]` 或 `{ songs: Track[] }`
+
+宿主内置的网易云适配器（插件 id 为 `netease`）即使未实现上述动作，也会自动通过其 `request` 动作路由到对应接口，第三方插件可自由选择直接动作或自行适配。歌词 `yrc` / `ytlric` 为逐字歌词，可选；提供后播放页会逐字高亮当前行。
+
+统一 `Track` 形状（可选字段 `canonicalId` / `sources` 用于多平台同曲匹配）：
 
 ```ts
 interface Track {
@@ -102,6 +110,8 @@ interface Track {
     artists: { id?: string | number; name: string }[]
     album?: { id?: string | number; name: string; coverUrl?: string }
     duration?: number // 毫秒
+    canonicalId?: string
+    sources?: { providerId: string; trackId: string | number; priority?: number; confidence?: number }[]
 }
 ```
 

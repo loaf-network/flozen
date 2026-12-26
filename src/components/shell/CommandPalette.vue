@@ -44,6 +44,8 @@ import {
     type ThemeMode,
 } from "@/lib/store"
 import { next, play, playHistory, playQueue, player, prev, toggle } from "@/lib/player"
+import { trackCover } from "@/lib/covers"
+import { trackKey } from "@/lib/providers"
 import { webUiManager, type WebPluginCommand } from "@/lib/plugins"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppSpinner from "@/components/kit/AppSpinner.vue"
@@ -462,12 +464,12 @@ const sections = computed<PaletteSection[]>(() => {
         }))
 
     const songOptions: PaletteOption[] = items.value.map((song) => ({
-        key: `song-${song.id}`,
+        key: `song-${trackKey(song)}`,
         kind: "song" as const,
         title: song.name,
         subtitle: song.ar.map((artist) => artist.name).join(" / "),
         icon: Music2,
-        cover: song.al.picUrl ? `${song.al.picUrl}?param=80y80` : "",
+        cover: trackCover(song, 80),
         coverAlt: song.al.name,
         run: () => choose(song),
     }))
@@ -658,7 +660,7 @@ async function execute(option: PaletteOption | undefined) {
 
 async function choose(song: SearchSong) {
     const list = items.value
-    const index = list.findIndex((item) => item.id === song.id)
+    const index = list.findIndex((item) => trackKey(item) === trackKey(song))
     const fromSearch = Boolean(query.value.trim()) && list.length > 1
     open.value = false
     if (fromSearch) await playQueue(list, Math.max(index, 0))

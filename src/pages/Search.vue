@@ -14,16 +14,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { CloudOff, History, LayoutGrid, List, RotateCw, Search, SearchX, X } from "@lucide/vue"
 import { toast } from "vue-sonner"
-import { ncmSearchSuggest, type SearchSong } from "@/lib/api"
+import { type SearchSong } from "@/lib/api"
 import {
     musicService,
     NETEASE_PROVIDER_ID,
+    trackKey,
     trackToSearchSong,
     type MusicProvider,
 } from "@/lib/providers"
+import { trackCover } from "@/lib/covers"
 import { loadConfig, saveConfig } from "@/lib/store"
 import { addToQueue, moveQueueItem, play, player } from "@/lib/player"
-import { isSongLiked, toggleLike } from "@/lib/ncmActions"
+import { isSongLiked } from "@/lib/ncmActions"
+import { isNeteaseSong, toggleTrackLike } from "@/lib/libraryActions"
+import { loadLocalLibrary, localLiked } from "@/lib/localLibrary"
 import {
     clearSearchHistory,
     loadSearchHistory,
@@ -68,6 +72,7 @@ const availableProviders = ref<MusicProvider[]>([])
 const providersReady = ref(false)
 const selectedProvider = ref(pageCache.provider || "")
 const likedIds = ref<Set<number>>(new Set())
+const localLikedKeys = computed(() => new Set(localLiked.map((song) => trackKey(song))))
 const checkedIds = new Set<number>()
 
 const suggestOpen = ref(false)
@@ -156,8 +161,10 @@ function onProviderSelect(key: string) {
     if (pageCache.keyword) void doSearch(pageCache.keyword)
 }
 
-function isLiked(id: number) {
-    return likedIds.value.has(id)
+function isLiked(song: SearchSong) {
+    return isNeteaseSong(song)
+        ? likedIds.value.has(song.id)
+        : localLikedKeys.value.has(trackKey(song))
 }
 
 function applyLike(id: number, liked: boolean) {
@@ -169,11 +176,8 @@ function applyLike(id: number, liked: boolean) {
 
 // 逐首水合喜欢状态：isSongLiked 内部会缓存整张 likelist，后续调用为 O(1)
 async function syncLikes(songs: SearchSong[]) {
-    const fresh = songs.filter(
-        (song) =>
-            (song.providerId ?? NETEASE_PROVIDER_ID) === NETEASE_PROVIDER_ID &&
-            !checkedIds.has(song.id),
-    )
+    void loadLocalLibrary()
+    const fresh = songs.filter((song) => isNeteaseSong(song) && !checkedIds.has(song.id))
     if (fresh.length === 0) return
     const flags = await Promise.all(fresh.map((song) => isSongLiked(song.id).catch(() => false)))
     const next = new Set(likedIds.value)
@@ -186,15 +190,20 @@ async function syncLikes(songs: SearchSong[]) {
 }
 
 async function onLike(song: SearchSong) {
-    if ((song.providerId ?? NETEASE_PROVIDER_ID) !== NETEASE_PROVIDER_ID) {
-        toast.error("当前音源不支持在网易云收藏歌曲。")
+    if (!isNeteaseSong(song)) {
+        try {
+            const nowLiked = await toggleTrackLike(song)
+            toast.success(nowLiked ? "已添加到喜欢的音乐" : "已取消喜欢")
+        } catch {
+            toast.error("操作失败，请稍后重试。")
+        }
         return
     }
     const wasLiked = likedIds.value.has(song.id)
     checkedIds.add(song.id)
     applyLike(song.id, !wasLiked)
     try {
-        const nowLiked = await toggleLike(song)
+        const nowLiked = await toggleTrackLike(song)
         applyLike(song.id, nowLiked)
         toast.success(nowLiked ? "已添加到喜欢的音乐" : "已取消喜欢")
     } catch (e) {
@@ -221,7 +230,7 @@ function onMenu(key: string, song: SearchSong) {
     addToQueue(song)
     if (key === "next") {
         // 队列没有「插播」接口：先入队，再把这首歌移到当前曲目之后
-        const from = player.queue.findIndex((item) => item.id === song.id)
+        const from = player.queue.findIndex((item) => trackKey(item) === trackKey(song))
         const to = player.queueIndex + 1
         if (from >= 0 && from !== to) moveQueueItem(from, to)
         toast.success("已设为下一首播放")
@@ -231,24 +240,16 @@ function onMenu(key: string, song: SearchSong) {
 }
 
 async function fetchSuggest(keyword: string) {
-    if (selectedProvider.value !== NETEASE_PROVIDER_ID) {
+    const provider = currentProvider.value
+    if (!provider || typeof provider.suggest !== "function") {
         searchState.suggests = []
         return
     }
     const seq = ++suggestSeq
     try {
-        const res = await ncmSearchSuggest(keyword)
+        const tracks = await provider.suggest(keyword)
         if (seq !== suggestSeq || searchState.query.trim() !== keyword) return
-        // /search/suggest 用 artists/album/duration 字段，归一化成标准 SearchSong
-        searchState.suggests = (res.result?.songs ?? []).slice(0, 6).map((s) => ({
-            id: s.id,
-            name: s.name,
-            ar: (s.artists ?? []).map((a) => ({ id: a.id, name: a.name })),
-            al: s.album
-                ? { id: s.album.id, name: s.album.name, picUrl: s.album.picUrl ?? "" }
-                : { id: -1, name: "", picUrl: "" },
-            dt: s.duration ?? 0,
-        }))
+        searchState.suggests = tracks.slice(0, 6).map(trackToSearchSong)
     } catch {
         if (seq === suggestSeq) searchState.suggests = []
     }
@@ -512,6 +513,7 @@ watch(
 onMounted(() => {
     void loadProviders()
     void loadSearchHistory()
+    void loadLocalLibrary()
     scroller = (rootEl.value?.closest(".app-main") as HTMLElement | null) ?? null
     scroller?.addEventListener("scroll", onScrollTrack, { passive: true })
     window.addEventListener("keydown", onGlobalKey)
@@ -602,7 +604,7 @@ onBeforeUnmount(() => {
                             </button>
                             <button
                                 v-for="(song, i) in suggestItems"
-                                :key="song.id"
+                                :key="trackKey(song)"
                                 type="button"
                                 class="suggest-row"
                                 :class="{ 'is-active': suggestIndex === i + 1 }"
@@ -610,7 +612,7 @@ onBeforeUnmount(() => {
                                 @click="pickSuggestion(i + 1)"
                             >
                                 <AppCover
-                                    :src="song.al.picUrl ? `${song.al.picUrl}?param=64y64` : ''"
+                                    :src="trackCover(song, 64)"
                                     :alt="song.al.name"
                                     rounded="sm"
                                     :icon-size="12"
@@ -762,6 +764,7 @@ onBeforeUnmount(() => {
                     :loading-more="loadingMore"
                     :has-more="searchState.hasMore"
                     :liked-ids="likedList"
+                    :liked-keys="[...localLikedKeys]"
                     :skeleton-count="12"
                     @play="onPlay"
                     @menu="onMenu"
@@ -791,10 +794,10 @@ onBeforeUnmount(() => {
                 <div v-else class="stagger flex flex-col">
                     <SongRow
                         v-for="(song, i) in results"
-                        :key="song.id"
+                        :key="trackKey(song)"
                         :song="song"
                         :index="i"
-                        :liked="isLiked(song.id)"
+                        :liked="isLiked(song)"
                         show-album
                         @play="onPlay"
                         @like="onLike"

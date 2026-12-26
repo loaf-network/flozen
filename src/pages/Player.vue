@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Music } from "@lucide/vue"
 import { player, seek, seekRelative, toggle } from "@/lib/player"
+import { coverUrl, trackCover } from "@/lib/covers"
 import { loadConfig } from "@/lib/store"
 import PlayerControls from "@/components/player/PlayerControls.vue"
 import { useVisualMotion } from "@/components/player/visualMotion"
@@ -129,15 +130,16 @@ function extractColors(url: string) {
         blobColors.value = colors
         sampledCover = url
     }
-    img.src = url + "?param=20y20"
+    img.src = url
     return () => (img.onload = null)
 }
 
 let sampledCover: string | undefined
 watch(
-    [() => player.currentSong?.al?.picUrl, fluidVisible],
-    ([url, visible], _, onCleanup) => {
-        if (url && visible && url !== sampledCover) onCleanup(extractColors(url))
+    [() => player.currentSong?.al?.picUrl, () => player.currentSong?.providerId, fluidVisible],
+    ([url, providerId, visible], _, onCleanup) => {
+        const sampleUrl = coverUrl(url, 20, providerId)
+        if (sampleUrl && visible && sampleUrl !== sampledCover) onCleanup(extractColors(sampleUrl))
     },
     { immediate: true },
 )
@@ -153,7 +155,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
             class="bg-cover"
             :style="{
                 backgroundImage: player.currentSong?.al?.picUrl
-                    ? `url(${player.currentSong.al.picUrl}?param=400y400)`
+                    ? `url(${trackCover(player.currentSong, 400)})`
                     : undefined,
             }"
         />
@@ -171,7 +173,7 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
         <div class="left">
             <div v-if="player.currentSong?.al?.picUrl" class="cover">
                 <img
-                    :src="`${player.currentSong.al.picUrl}?param=600y600`"
+                    :src="trackCover(player.currentSong, 600)"
                     alt=""
                     referrerpolicy="no-referrer"
                 />

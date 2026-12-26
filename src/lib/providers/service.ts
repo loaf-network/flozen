@@ -25,6 +25,47 @@ export class MusicService {
         return this.registry.refresh()
     }
 
+    supports(provider: MusicProvider | undefined, capability: string): boolean {
+        return Boolean(provider?.capabilities.includes(capability))
+    }
+
+    async suggest(providerId: string | undefined, keywords: string): Promise<Track[]> {
+        const target = providerId || (await this.providers())[0]?.id
+        if (!target) return []
+        const provider = await this.provider(target)
+        return typeof provider.suggest === "function" ? provider.suggest(keywords) : []
+    }
+
+    async hotSearch(providerId: string | undefined): Promise<string[]> {
+        const target = providerId || (await this.providers())[0]?.id
+        if (!target) return []
+        const provider = await this.provider(target)
+        return typeof provider.hotSearch === "function" ? provider.hotSearch() : []
+    }
+
+    async songDetail(
+        providerId: string | undefined,
+        ids: Array<string | number>,
+    ): Promise<Track[]> {
+        const target = providerId || (await this.providers())[0]?.id
+        if (!target) return []
+        const provider = await this.provider(target)
+        return typeof provider.songDetail === "function" ? provider.songDetail(ids) : []
+    }
+
+    /** 用于手动匹配歌词等场景：优先使用 Provider 搜索能力获取候选曲目。 */
+    async searchLyric(
+        providerId: string | undefined,
+        keywords: string,
+        limit = 10,
+    ): Promise<Track[]> {
+        const target = providerId || (await this.providers())[0]?.id
+        if (!target) return []
+        const provider = await this.provider(target)
+        const result = await provider.search(keywords, { limit, offset: 0 })
+        return result.tracks
+    }
+
     async search(
         providerId: string | undefined,
         keywords: string,

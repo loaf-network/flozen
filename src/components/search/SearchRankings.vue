@@ -5,6 +5,7 @@ import AppButton from "@/components/kit/AppButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import AppListRow from "@/components/kit/AppListRow.vue"
 import type { SearchSong } from "@/lib/api"
+import { trackCover } from "@/lib/covers"
 import {
     getCachedRanking,
     loadRanking,
@@ -51,9 +52,7 @@ function retry(ranking: Ranking) {
 }
 
 function coverSource(song: SearchSong) {
-    const url = song.al?.picUrl
-    if (!url) return undefined
-    return `${url}${url.includes("?") ? "&" : "?"}param=80y80`
+    return trackCover(song, 80) || undefined
 }
 
 function activate(entry: RankingEntry) {

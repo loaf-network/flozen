@@ -12,6 +12,14 @@ import {
 } from "@lucide/vue"
 import { loadConfig, ncmSession } from "@/lib/store"
 import { getMyPlaylists } from "@/lib/ncmActions"
+import { coverUrl } from "@/lib/covers"
+import {
+    loadLocalLibrary,
+    localLiked,
+    localPlaylists,
+    toLikedPlaylistSimple,
+    toLocalPlaylistSimple,
+} from "@/lib/localLibrary"
 import type { PlaylistSimple } from "@/lib/api"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
@@ -40,11 +48,24 @@ function isActive(to: string, exact: boolean) {
     return route.path === to || route.path.startsWith(`${to}/`)
 }
 
-const displayPlaylists = computed(() => playlists.value.filter((p) => p.id !== 0).slice(0, 40))
+const localItems = computed<PlaylistSimple[]>(() => {
+    const items = localPlaylists.map(toLocalPlaylistSimple)
+    if (localLiked.length) items.unshift(toLikedPlaylistSimple())
+    return items
+})
+
+const displayPlaylists = computed(() =>
+    [...localItems.value, ...playlists.value.filter((p) => p.id !== 0)].slice(0, 40),
+)
 
 async function load(force = false) {
     const revision = ++request
-    if (props.collapsed || !ncmSession.cookie || !profile.value?.userId) {
+    void loadLocalLibrary()
+    if (props.collapsed) {
+        loading.value = false
+        return
+    }
+    if (!ncmSession.cookie || !profile.value?.userId) {
         loading.value = false
         return
     }
@@ -137,14 +158,14 @@ function openPlaylist(id: number) {
                     <template v-else>
                         <button
                             v-for="p in displayPlaylists"
-                            :key="p.id"
+                            :key="`${p.providerId ?? 'netease'}-${p.id}`"
                             type="button"
                             class="nav-item nav-item--sub"
                             :class="route.path === `/app/playlists/${p.id}` && 'is-active'"
                             @click="openPlaylist(p.id)"
                         >
                             <AppCover
-                                :src="p.coverImgUrl ? `${p.coverImgUrl}?param=60y60` : ''"
+                                :src="coverUrl(p.coverImgUrl, 60, p.providerId)"
                                 :alt="p.name"
                                 rounded="xs"
                                 class="h-6 w-6 shrink-0"

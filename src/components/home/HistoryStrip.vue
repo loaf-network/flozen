@@ -5,6 +5,8 @@ import SectionHeader from "@/components/kit/SectionHeader.vue"
 import AppButton from "@/components/kit/AppButton.vue"
 import AppCover from "@/components/kit/AppCover.vue"
 import type { HistoryEntry } from "@/lib/playerPersist"
+import { trackCover } from "@/lib/covers"
+import { trackKey } from "@/lib/providers"
 
 const props = defineProps<{
     entries: HistoryEntry[]
@@ -21,11 +23,12 @@ const MAX_ENTRIES = 12
 const expanded = ref(false)
 const visibleEntries = computed(() =>
     props.entries.slice(0, expanded.value ? MAX_ENTRIES : INITIAL_ENTRIES).map((entry) => {
-        const { ar, al } = entry.song
+        const { ar } = entry.song
         return {
             entry,
             artists: ar.map((artist) => artist.name).join(" / ") || "未知歌手",
-            cover: al.picUrl && !al.picUrl.includes("?") ? `${al.picUrl}?param=120y120` : al.picUrl,
+            cover: trackCover(entry.song, 120),
+            key: trackKey(entry.song),
         }
     }),
 )
@@ -63,7 +66,7 @@ const visibleEntries = computed(() =>
             还没有听歌记录。播放过的歌曲会出现在这里。
         </p>
         <ul v-else id="home-recent-songs" role="list" class="history-grid">
-            <li v-for="{ entry, artists, cover } in visibleEntries" :key="entry.song.id">
+            <li v-for="{ entry, artists, cover, key } in visibleEntries" :key="key">
                 <button
                     type="button"
                     class="history-button"

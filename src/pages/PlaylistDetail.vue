@@ -37,7 +37,8 @@ import {
     type UserProfile,
 } from "@/lib/api"
 import { loadConfig } from "@/lib/store"
-import { musicService, NETEASE_PROVIDER_ID } from "@/lib/providers"
+import { coverUrl as buildCoverUrl } from "@/lib/covers"
+import { musicService, NETEASE_PROVIDER_ID, trackKey } from "@/lib/providers"
 import { getCachedDetail, getCachedList, setCachedDetail, setCachedList } from "@/lib/playlistCache"
 import { addToQueue, player, setQueue } from "@/lib/player"
 import { shuffleArray } from "@/lib/utils"
@@ -46,8 +47,22 @@ import {
     deletePlaylist,
     getLikedIds,
     removeSongFromPlaylist,
-    toggleLike,
 } from "@/lib/ncmActions"
+import { isNeteaseSong, toggleTrackLike } from "@/lib/libraryActions"
+import {
+    LOCAL_LIKED_PLAYLIST_ID,
+    createLocalPlaylist,
+    deleteLocalPlaylist,
+    getLocalPlaylist,
+    getLocalPlaylistTracks,
+    loadLocalLibrary,
+    localLiked,
+    localPlaylists,
+    removeSongFromLocalPlaylist,
+    toLikedPlaylistSimple,
+    toLocalPlaylistSimple,
+    toggleLocalLike,
+} from "@/lib/localLibrary"
 
 const route = useRoute()
 const router = useRouter()
@@ -55,6 +70,7 @@ const router = useRouter()
 // 同一个组件承担两个路由：/app/playlists（列表）与 /app/playlists/:id（详情）
 const isList = computed(() => !route.params.id)
 const detailId = computed(() => Number(route.params.id))
+const isLocalDetail = computed(() => Number.isFinite(detailId.value) && detailId.value < 0)
 
 const loggedIn = ref(false)
 const profile = ref<UserProfile | null>(null)
@@ -69,8 +85,9 @@ const songs = ref<SearchSong[]>([])
 const detailLoading = ref(!isList.value)
 const detailError = ref(false)
 const likedIds = ref<Set<number>>(new Set())
-const likeBusy = ref<number | null>(null)
+const likeBusy = ref<string | null>(null)
 const showCreateSheet = ref(false)
+const createLocalPlaylistFlag = ref(false)
 const newPlaylistName = ref("")
 const creatingPlaylist = ref(false)
 const showDeleteSheet = ref(false)
@@ -83,29 +100,55 @@ let listSeq = 0
 
 const coverUrl = computed(() => playlistCover(playlist.value, 400))
 const glowUrl = computed(() => playlistCover(playlist.value, 120))
-const creatorName = computed(() => playlist.value?.creator?.nickname ?? "网易云音乐")
+const creatorName = computed(
+    () =>
+        playlist.value?.creator?.nickname ??
+        (playlist.value?.providerId === "local" ? "本地歌单" : "网易云音乐"),
+)
 const trackCount = computed(() => Math.max(songs.value.length, playlist.value?.trackCount ?? 0))
 const totalDuration = computed(() =>
     formatTotalDuration(songs.value.reduce((total, song) => total + (song.dt || 0), 0)),
 )
+const localLikedKeys = computed(() => new Set(localLiked.map((song) => trackKey(song))))
+const localItems = computed<PlaylistSimple[]>(() => {
+    const items = localPlaylists.map(toLocalPlaylistSimple)
+    if (localLiked.length) items.unshift(toLikedPlaylistSimple())
+    return items
+})
+const displayPlaylists = computed<PlaylistSimple[]>(() => [...localItems.value, ...playlists.value])
 const isOwnPlaylist = computed(() => {
+    if (isLocalDetail.value) return true
     const uid = profile.value?.userId
     const creatorId = playlist.value?.creator?.userId
     return Boolean(uid && creatorId && uid === creatorId)
 })
+const canDeletePlaylist = computed(
+    () =>
+        isOwnPlaylist.value && !(isLocalDetail.value && detailId.value === LOCAL_LIKED_PLAYLIST_ID),
+)
+const isLiked = (song: SearchSong) =>
+    isNeteaseSong(song) ? likedIds.value.has(song.id) : localLikedKeys.value.has(trackKey(song))
 
 const listDescription = computed(() => {
-    if (!loggedIn.value) return "登录后同步你的网易云歌单"
+    const localCount = localItems.value.length
+    if (!loggedIn.value) {
+        return localCount ? `本地歌单 · 共 ${localCount} 个` : "登录后同步你的网易云歌单"
+    }
     const nickname = profile.value?.nickname
-    if (!nickname) return "你的网易云歌单"
-    const count = playlists.value.length
+    if (!nickname) return "你的歌单"
+    const count = displayPlaylists.value.length
     return count ? `${nickname} 的歌单 · 共 ${count} 个` : `${nickname} 的歌单`
 })
 
 const playlistMenuItems = computed(() => [
     { key: "queue", label: "全部加入播放队列", icon: ListPlus, disabled: !songs.value.length },
-    { key: "refresh", label: "刷新歌单", icon: RefreshCw, disabled: detailLoading.value },
-    ...(isOwnPlaylist.value
+    {
+        key: "refresh",
+        label: "刷新歌单",
+        icon: RefreshCw,
+        disabled: detailLoading.value && !isLocalDetail.value,
+    },
+    ...(canDeletePlaylist.value
         ? [
               {
                   key: "delete",
@@ -119,9 +162,8 @@ const playlistMenuItems = computed(() => [
 ])
 
 function playlistCover(p: PlaylistSimple | null, size: number) {
-    if (!p?.coverImgUrl) return null
-    const separator = p.coverImgUrl.includes("?") ? "&" : "?"
-    return `${p.coverImgUrl}${separator}param=${size}y${size}`
+    const providerId = p?.providerId === "local" ? NETEASE_PROVIDER_ID : p?.providerId
+    return buildCoverUrl(p?.coverImgUrl, size, providerId, true) || null
 }
 
 function formatTotalDuration(ms: number) {
@@ -145,20 +187,34 @@ function scrollToTop() {
 }
 
 function ensureLogin() {
-    if (loggedIn.value) return true
+    if (isLocalDetail.value || loggedIn.value) return true
     toast.error("请先登录网易云账号。")
     return false
 }
 
-function openCreateSheet() {
-    if (!ensureLogin()) return
+function openCreateSheet(local = false) {
+    if (local) {
+        createLocalPlaylistFlag.value = true
+    } else {
+        if (!ensureLogin()) return
+        createLocalPlaylistFlag.value = false
+    }
     newPlaylistName.value = ""
     showCreateSheet.value = true
 }
 
 async function submitCreatePlaylist() {
     const name = newPlaylistName.value.trim()
-    if (!name || creatingPlaylist.value || !ensureLogin()) return
+    if (!name || creatingPlaylist.value) return
+    if (createLocalPlaylistFlag.value) {
+        createLocalPlaylist(name)
+        showCreateSheet.value = false
+        newPlaylistName.value = ""
+        toast.success(`已创建本地歌单「${name}」。`)
+        await loadList()
+        return
+    }
+    if (!ensureLogin()) return
     creatingPlaylist.value = true
     try {
         await createPlaylist(name)
@@ -181,6 +237,13 @@ async function confirmDeletePlaylist() {
     const target = playlist.value
     deletingPlaylist.value = true
     try {
+        if (isLocalDetail.value) {
+            deleteLocalPlaylist(target.id)
+            showDeleteSheet.value = false
+            toast.success(`已删除歌单「${target.name}」。`)
+            await router.push("/app/playlists")
+            return
+        }
         await deletePlaylist(target.id)
         showDeleteSheet.value = false
         toast.success(`已删除歌单「${target.name}」。`)
@@ -201,13 +264,24 @@ async function removeSongFromCurrentPlaylist(song: SearchSong) {
     const pid = playlist.value.id
     removingId.value = song.id
     try {
-        await removeSongFromPlaylist(pid, song.id)
-        const index = songs.value.findIndex((item) => item.id === song.id)
+        if (isLocalDetail.value) {
+            if (pid === LOCAL_LIKED_PLAYLIST_ID) toggleLocalLike(song)
+            else removeSongFromLocalPlaylist(pid, song)
+        } else {
+            await removeSongFromPlaylist(pid, song.id)
+        }
+        const index = songs.value.findIndex((item) => trackKey(item) === trackKey(song))
         if (index !== -1) songs.value.splice(index, 1)
         if (playlist.value) {
             const previous = playlist.value.trackCount
             const nextCount = typeof previous === "number" ? previous - 1 : songs.value.length
-            playlist.value = { ...playlist.value, trackCount: Math.max(0, nextCount) }
+            playlist.value = {
+                ...playlist.value,
+                trackCount: Math.max(0, nextCount),
+                coverImgUrl:
+                    (index === 0 ? songs.value[0]?.al?.picUrl : playlist.value.coverImgUrl) ??
+                    playlist.value.coverImgUrl,
+            }
         }
         toast.success("已从歌单中移除。")
     } catch (e) {
@@ -222,7 +296,9 @@ async function removeSongFromCurrentPlaylist(song: SearchSong) {
 
 async function loadList(force = false) {
     const seq = ++listSeq
+    await loadLocalLibrary()
     if (!ncmAvailable.value) {
+        if (seq !== listSeq) return
         listLoading.value = false
         listError.value = false
         playlists.value = []
@@ -265,6 +341,31 @@ async function loadList(force = false) {
 async function loadDetail(id: number, force = false) {
     const seq = ++detailSeq
     detailError.value = false
+    if (Number.isFinite(id) && id < 0) {
+        await loadLocalLibrary()
+        if (seq !== detailSeq) return
+        detailLoading.value = false
+        playlist.value =
+            id === LOCAL_LIKED_PLAYLIST_ID
+                ? toLikedPlaylistSimple()
+                : toLocalPlaylistSimple(
+                      getLocalPlaylist(id) ?? {
+                          id,
+                          name: "",
+                          createdAt: 0,
+                          updatedAt: 0,
+                          tracks: [],
+                      },
+                  )
+        if (id !== LOCAL_LIKED_PLAYLIST_ID && !getLocalPlaylist(id)) {
+            playlist.value = null
+            songs.value = []
+            return
+        }
+        songs.value = getLocalPlaylistTracks(id)
+        void loadLiked()
+        return
+    }
     if (!Number.isFinite(id) || id <= 0 || !ncmAvailable.value) {
         detailLoading.value = false
         playlist.value = null
@@ -342,21 +443,41 @@ function shuffleAll() {
 
 function onPlay(song: SearchSong) {
     if (!ensureLogin()) return
-    const index = songs.value.findIndex((item) => item.id === song.id)
+    const index = songs.value.findIndex((item) => trackKey(item) === trackKey(song))
     // setQueue(songs, index) 会把整张歌单设为队列并从该曲开始播放
     setQueue(songs.value, index === -1 ? 0 : index)
     router.push("/player")
 }
 
 async function onLike(song: SearchSong) {
-    if (!ensureLogin() || likeBusy.value === song.id) return
-    likeBusy.value = song.id
+    if (!ensureLogin()) return
+    const key = trackKey(song)
+    if (likeBusy.value === key) return
+    likeBusy.value = key
     try {
-        const liked = await toggleLike(song)
-        const next = new Set(likedIds.value)
-        if (liked) next.add(song.id)
-        else next.delete(song.id)
-        likedIds.value = next
+        const wasLiked = isLiked(song)
+        const liked = await toggleTrackLike(song)
+        if (isNeteaseSong(song)) {
+            const next = new Set(likedIds.value)
+            if (liked) next.add(song.id)
+            else next.delete(song.id)
+            likedIds.value = next
+        }
+        if (
+            !liked &&
+            isLocalDetail.value &&
+            detailId.value === LOCAL_LIKED_PLAYLIST_ID &&
+            wasLiked
+        ) {
+            const index = songs.value.findIndex((item) => trackKey(item) === key)
+            if (index !== -1) songs.value.splice(index, 1)
+            if (playlist.value) {
+                playlist.value = {
+                    ...playlist.value,
+                    trackCount: Math.max(0, songs.value.length),
+                }
+            }
+        }
         toast.success(liked ? "已添加到我喜欢的音乐" : "已取消喜欢")
     } catch {
         toast.error("操作失败，请稍后重试。")
@@ -386,7 +507,7 @@ function onSongMenu(key: string, song: SearchSong) {
             toast.success("已加入播放队列")
             return
         }
-        if (player.queue.some((item) => item.id === song.id)) {
+        if (player.queue.some((item) => trackKey(item) === trackKey(song))) {
             toast.info("该歌曲已在播放队列中")
             return
         }
@@ -401,7 +522,7 @@ function onPlaylistMenu(key: string) {
         return
     }
     if (key === "delete") {
-        if (!ensureLogin() || !playlist.value || !isOwnPlaylist.value) return
+        if (!ensureLogin() || !playlist.value || !canDeletePlaylist.value) return
         showDeleteSheet.value = true
         return
     }
@@ -414,7 +535,7 @@ function onPlaylistMenu(key: string) {
 
 function syncView() {
     scrollToTop()
-    if (detailId.value) {
+    if (route.params.id) {
         listSeq++
         listLoading.value = false
         void loadDetail(detailId.value)
@@ -464,11 +585,17 @@ onBeforeUnmount(() => {
         <template v-if="isList">
             <PageHeader eyebrow="资料库" title="歌单" :description="listDescription">
                 <template #actions>
+                    <AppButton variant="secondary" size="sm" @click="openCreateSheet(true)">
+                        <template #icon>
+                            <Plus :size="14" />
+                        </template>
+                        新建本地歌单
+                    </AppButton>
                     <AppButton
                         v-if="loggedIn && ncmAvailable"
                         variant="primary"
                         size="sm"
-                        @click="openCreateSheet"
+                        @click="openCreateSheet()"
                     >
                         <template #icon>
                             <Plus :size="14" />
@@ -489,7 +616,7 @@ onBeforeUnmount(() => {
 
             <section data-section="playlists" :aria-busy="listLoading">
                 <div
-                    v-if="listLoading && playlists.length === 0"
+                    v-if="listLoading && displayPlaylists.length === 0"
                     role="status"
                     aria-label="正在加载歌单"
                     class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
@@ -499,6 +626,33 @@ onBeforeUnmount(() => {
                         <AppSkeleton rounded="xs" class="mt-2 h-3 w-3/4" />
                         <AppSkeleton rounded="xs" class="mt-1 h-2.5 w-1/3" />
                     </div>
+                </div>
+
+                <div
+                    v-else-if="displayPlaylists.length"
+                    class="stagger grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+                >
+                    <RouterLink
+                        v-for="p in displayPlaylists"
+                        :key="`${p.providerId ?? 'netease'}-${p.id}`"
+                        :to="`/app/playlists/${p.id}`"
+                        class="group block min-w-0 rounded-lg"
+                        :aria-label="`打开歌单：${p.name}`"
+                    >
+                        <AppCover
+                            :src="playlistCover(p, 400)"
+                            rounded="lg"
+                            class="cover-shadow aspect-square w-full transition-opacity duration-200 group-hover:opacity-90"
+                        />
+                        <p
+                            class="mt-2 truncate text-[13px] font-medium text-foreground transition-colors duration-200 group-hover:text-primary"
+                        >
+                            {{ p.name }}
+                        </p>
+                        <p class="mt-1 text-[11px] tabular-nums text-muted-foreground">
+                            {{ p.trackCount ?? 0 }} 首
+                        </p>
+                    </RouterLink>
                 </div>
 
                 <AppEmpty
@@ -548,7 +702,7 @@ onBeforeUnmount(() => {
                 </AppEmpty>
 
                 <AppEmpty
-                    v-else-if="playlists.length === 0"
+                    v-else
                     title="还没有歌单"
                     description="在网易云音乐中创建歌单后，它会出现在这里。"
                 >
@@ -559,33 +713,6 @@ onBeforeUnmount(() => {
                         <AppButton variant="secondary" @click="loadList(true)">刷新</AppButton>
                     </template>
                 </AppEmpty>
-
-                <div
-                    v-else
-                    class="stagger grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
-                >
-                    <RouterLink
-                        v-for="p in playlists"
-                        :key="p.id"
-                        :to="`/app/playlists/${p.id}`"
-                        class="group block min-w-0 rounded-lg"
-                        :aria-label="`打开歌单：${p.name}`"
-                    >
-                        <AppCover
-                            :src="playlistCover(p, 400)"
-                            rounded="lg"
-                            class="cover-shadow aspect-square w-full transition-opacity duration-200 group-hover:opacity-90"
-                        />
-                        <p
-                            class="mt-2 truncate text-[13px] font-medium text-foreground transition-colors duration-200 group-hover:text-primary"
-                        >
-                            {{ p.name }}
-                        </p>
-                        <p class="mt-1 text-[11px] tabular-nums text-muted-foreground">
-                            {{ p.trackCount ?? 0 }} 首
-                        </p>
-                    </RouterLink>
-                </div>
             </section>
         </template>
 
@@ -660,7 +787,7 @@ onBeforeUnmount(() => {
             </AppEmpty>
 
             <AppEmpty
-                v-else-if="!ncmAvailable"
+                v-else-if="!ncmAvailable && !isLocalDetail"
                 title="需要网易云音乐插件"
                 description="歌单功能由插件提供，请先安装并启用网易云音乐插件。"
                 class="mt-6"
@@ -777,10 +904,10 @@ onBeforeUnmount(() => {
                     <div v-if="songs.length" class="-mx-2" :class="{ stagger: songs.length <= 60 }">
                         <SongRow
                             v-for="(song, index) in songs"
-                            :key="song.id"
+                            :key="trackKey(song)"
                             :song="song"
                             :index="index"
-                            :liked="likedIds.has(song.id)"
+                            :liked="isLiked(song)"
                             :removable="isOwnPlaylist"
                             show-album
                             @play="onPlay"
@@ -805,7 +932,11 @@ onBeforeUnmount(() => {
         <AppSheet
             v-model="showCreateSheet"
             title="新建歌单"
-            description="创建后会立即出现在你的歌单列表。"
+            :description="
+                createLocalPlaylistFlag
+                    ? '创建后会立即出现在你的本地歌单列表。'
+                    : '创建后会立即出现在你的歌单列表。'
+            "
             side="center"
             :width="360"
         >
@@ -827,7 +958,7 @@ onBeforeUnmount(() => {
                     :disabled="!newPlaylistName.trim()"
                     @click="submitCreatePlaylist"
                 >
-                    创建
+                    {{ createLocalPlaylistFlag ? "创建本地歌单" : "创建" }}
                 </AppButton>
             </template>
         </AppSheet>

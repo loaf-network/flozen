@@ -4,6 +4,7 @@ import { useRouter } from "vue-router"
 import { toast } from "vue-sonner"
 import { clearHistory, historyLoaded, play, player, playHistory } from "@/lib/player"
 import { saveHistory, type HistoryEntry } from "@/lib/playerPersist"
+import { trackKey } from "@/lib/providers"
 import HomeBanner from "@/components/home/HomeBanner.vue"
 import HistoryStrip from "@/components/home/HistoryStrip.vue"
 import DiscoverFeed from "@/components/home/DiscoverFeed.vue"
@@ -18,7 +19,8 @@ async function playEntry(entry: HistoryEntry) {
     try {
         await play(entry.song)
         // play() 内部已处理未登录的提示与跳转；只有真正切到这首歌才进入播放页
-        if (player.currentSong?.id === entry.song.id) void router.push("/player")
+        if (player.currentSong && trackKey(player.currentSong) === trackKey(entry.song))
+            void router.push("/player")
     } catch {
         toast.error("播放失败，请稍后重试。")
     }
@@ -37,8 +39,11 @@ function onClearHistory() {
 }
 
 function restoreHistory(backup: HistoryEntry[]) {
-    const existing = new Set(playHistory.map((entry) => entry.song.id))
-    const restored = [...playHistory, ...backup.filter((entry) => !existing.has(entry.song.id))]
+    const existing = new Set(playHistory.map((entry) => trackKey(entry.song)))
+    const restored = [
+        ...playHistory,
+        ...backup.filter((entry) => !existing.has(trackKey(entry.song))),
+    ]
     playHistory.splice(0, playHistory.length, ...restored.slice(0, 100))
     void saveHistory([...playHistory])
     toast.success("已恢复播放记录。")

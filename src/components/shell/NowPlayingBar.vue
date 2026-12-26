@@ -21,7 +21,9 @@ import AppEqualizer from "@/components/kit/AppEqualizer.vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
 import PlayQueuePanel from "@/components/player/PlayQueuePanel.vue"
 import PlayerSlider from "@/components/player/PlayerSlider.vue"
-import { isSongLiked, toggleLike } from "@/lib/ncmActions"
+import { isTrackLiked, toggleTrackLike } from "@/lib/libraryActions"
+import { coverUrl, trackCover } from "@/lib/covers"
+import { trackKey } from "@/lib/providers"
 import {
     cyclePlayMode,
     formatTime,
@@ -49,7 +51,7 @@ onMounted(() => window.addEventListener("flozen:open-queue", onOpenQueue))
 onBeforeUnmount(() => window.removeEventListener("flozen:open-queue", onOpenQueue))
 
 const song = computed(() => player.currentSong)
-const cover = computed(() => (song.value ? `${song.value.al.picUrl}?param=120y120` : ""))
+const cover = computed(() => trackCover(song.value, 120))
 const artists = computed(() => song.value?.ar.map((a) => a.name).join(" / ") ?? "")
 const duration = computed(() => player.duration)
 const displayTime = computed(() =>
@@ -125,7 +127,7 @@ watch(
             const saturation = Math.min(0.68, Math.max(0.05, (sat / count) * 1.9))
             dockTint.value = `hsl(${Math.round(hue * 360)} ${Math.round(saturation * 100)}% 55%)`
         }
-        img.src = `${url}?param=24y24`
+        img.src = coverUrl(url, 24, song.value?.providerId)
         onCleanup(() => {
             img.onload = null
         })
@@ -141,16 +143,18 @@ const liked = ref(false)
 const likePending = ref(false)
 
 watch(
-    () => player.currentSong?.id,
-    async (id) => {
-        if (!id) {
+    () => (player.currentSong ? trackKey(player.currentSong) : ""),
+    async (key) => {
+        const songNow = player.currentSong
+        if (!key || !songNow) {
             liked.value = false
             return
         }
-        const current = id
+        const current = key
         try {
-            const likedNow = await isSongLiked(id)
-            if (player.currentSong?.id === current) liked.value = likedNow
+            const likedNow = await isTrackLiked(songNow)
+            if (player.currentSong && trackKey(player.currentSong) === current)
+                liked.value = likedNow
         } catch {
             // 未登录或接口失败时保持默认未喜欢，不打扰用户
         }
@@ -161,21 +165,22 @@ watch(
 async function onLike() {
     const current = player.currentSong
     if (!current || likePending.value) return
-    const id = current.id
+    const currentKey = trackKey(current)
     likePending.value = true
     try {
-        const nowLiked = await toggleLike(current)
-        if (player.currentSong?.id === id) liked.value = nowLiked
+        const nowLiked = await toggleTrackLike(current)
+        if (player.currentSong && trackKey(player.currentSong) === currentKey)
+            liked.value = nowLiked
         toast.success(nowLiked ? "已喜欢这首歌。" : "已取消喜欢。")
     } catch {
-        toast.error("操作失败，请确认已登录网易云账号。")
+        toast.error("操作失败，请稍后重试。")
     } finally {
         likePending.value = false
     }
 }
 
 watch(
-    () => player.currentSong?.id,
+    () => (player.currentSong ? trackKey(player.currentSong) : ""),
     () => {
         preview.value = null
     },
@@ -271,7 +276,7 @@ function onVolumeWheel(e: WheelEvent) {
                 <div class="now-timeline">
                     <span class="now-time">{{ formatTime(displayTime) }}</span>
                     <PlayerSlider
-                        :key="song.id"
+                        :key="trackKey(song)"
                         :model-value="progress"
                         class="now-slider"
                         label="播放进度"

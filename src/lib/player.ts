@@ -3,6 +3,7 @@ import { toast } from "vue-sonner"
 import router from "@/router"
 import { ncmScrobble, ncmSubmitPlayState, type SearchSong } from "./api"
 import { musicService, NETEASE_PROVIDER_ID, trackKey, type Track } from "./providers"
+import { coverUrl } from "./covers"
 import { parseLyrics, getCurrentLine, type LyricLine } from "./lyrics"
 import { getCachedLyrics, setCachedLyrics } from "./lyricsCache"
 import { loadConfig, ncmSession, saveConfig } from "./store"
@@ -29,7 +30,7 @@ function syncMediaMetadata(song: SearchSong) {
         title: song.name,
         artist: song.ar?.map((a) => a.name).join(" / "),
         album: song.al?.name,
-        artworkUrl: song.al?.picUrl ? `${song.al.picUrl}?param=300y300` : undefined,
+        artworkUrl: coverUrl(song.al?.picUrl, 300, song.providerId),
         duration: song.dt / 1000,
         position: player.currentTime,
         isPlaying: !audio.paused,
@@ -294,8 +295,8 @@ function songTrack(song: SearchSong): Track {
     }
 }
 
-// 已探测过可用音质的歌曲缓存（songId → 可用最高档位），避免反复降级请求
-const qualityFallbackCache = new Map<number, PlayerState["quality"]>()
+// 已探测过可用音质的歌曲缓存（曲目键 → 可用最高档位），避免反复降级请求
+const qualityFallbackCache = new Map<string, PlayerState["quality"]>()
 
 // 用户设置的音质不能突破会员限制：非会员最高 极高，黑胶 VIP 最高 无损，黑胶 SVIP 最高 超清母带
 export async function resolveEffectiveQuality(): Promise<PlayerState["quality"]> {
@@ -320,24 +321,24 @@ async function fetchSongUrl(song: SearchSong): Promise<{
     }
 
     const config = await loadConfig()
-    const songId = song.id
-    let q = qualityFallbackCache.get(songId) ?? (await resolveEffectiveQuality())
+    const cacheKey = songKey(song)
+    let q = qualityFallbackCache.get(cacheKey) ?? (await resolveEffectiveQuality())
     for (;;) {
         const res = await musicService.songUrl(track, { quality: q, cookie: config.ncmCookie })
         const d = { url: res.url, br: res.br, fee: res.fee }
         const data = [d]
         if (d.url) {
-            qualityFallbackCache.set(songId, q)
+            qualityFallbackCache.set(cacheKey, q)
             return { url: d.url, data, quality: q }
         }
         // VIP/付费/无版权歌曲（fee 非 0）不继续降级
         if (d.fee) {
-            qualityFallbackCache.set(songId, q)
+            qualityFallbackCache.set(cacheKey, q)
             return { url: null, data, quality: q }
         }
         const idx = qualityIndex(q)
         if (idx <= 0) {
-            qualityFallbackCache.set(songId, q)
+            qualityFallbackCache.set(cacheKey, q)
             return { url: null, data, quality: q }
         }
         q = QUALITY_OPTIONS[idx - 1].value
@@ -412,7 +413,7 @@ async function submitPlayState(song: SearchSong, progress: number) {
 }
 
 // ── 下一首预加载 + 智能随机 ──
-const playedShuffleIds = new Set<number>()
+const playedShuffleIds = new Set<string>()
 // 上一首历史：记录切歌前的曲目键，prev() 优先真实回退（兼容随机播放）
 const backStack: string[] = []
 const BACK_STACK_LIMIT = 100
@@ -506,14 +507,14 @@ let plannedNextIndex = -1
 let plannedNextKey = ""
 let preloadPrepared = false
 let preloaded: {
-    songId: number
+    songKey: string
     url: string
     lyrics: LyricLine[]
     prefQuality: PlayerState["quality"] // 预加载发起时用户设置的音质
     quality: PlayerState["quality"] // 实际生效（可能被降级）的音质
 } | null = null
-let preloadingId = -1
-let preloadFailedId = -1
+let preloadingKey = ""
+let preloadFailedKey = ""
 const preloadAudio = new Audio()
 preloadAudio.preload = "auto"
 preloadAudio.muted = true
@@ -545,10 +546,12 @@ function pickNextIndex(): number {
         if (n === 1) return 0
         let candidates = player.queue
             .map((_, i) => i)
-            .filter((i) => i !== player.queueIndex && !playedShuffleIds.has(player.queue[i].id))
+            .filter(
+                (i) => i !== player.queueIndex && !playedShuffleIds.has(songKey(player.queue[i])),
+            )
         if (candidates.length === 0) {
             playedShuffleIds.clear()
-            if (player.currentSong) playedShuffleIds.add(player.currentSong.id)
+            if (player.currentSong) playedShuffleIds.add(songKey(player.currentSong))
             candidates = player.queue.map((_, i) => i).filter((i) => i !== player.queueIndex)
         }
         return candidates[Math.floor(Math.random() * candidates.length)]
@@ -567,11 +570,12 @@ async function preloadNext() {
     const song = player.queue[plannedNextIndex]
     plannedNextKey = song ? songKey(song) : ""
     if (!song) return
-    if (preloaded?.songId === song.id || preloadingId === song.id || preloadFailedId === song.id)
+    const nextKey = songKey(song)
+    if (preloaded?.songKey === nextKey || preloadingKey === nextKey || preloadFailedKey === nextKey)
         return
     const prefQuality = player.quality
-    preloadingId = song.id
-    const cacheKey = songKey(song)
+    preloadingKey = nextKey
+    const cacheKey = nextKey
     const cachedLyrics = getCachedLyrics(cacheKey)
     try {
         const [urlRes, lyricRes] = await Promise.all([
@@ -580,7 +584,7 @@ async function preloadNext() {
                 ? Promise.resolve(null)
                 : musicService.lyric(songTrack(song)).catch(() => null),
         ])
-        if (preloadingId !== song.id || player.quality !== prefQuality) return
+        if (preloadingKey !== nextKey || player.quality !== prefQuality) return
         const lyrics =
             cachedLyrics ?? (lyricRes ? parseLyrics(lyricRes.lrc ?? "", lyricRes.tlyric) : [])
         if (!cachedLyrics && lyricRes && (lyricRes.lrc || lyricRes.tlyric)) {
@@ -589,7 +593,7 @@ async function preloadNext() {
         const url = urlRes.url
         if (url) {
             preloaded = {
-                songId: song.id,
+                songKey: nextKey,
                 url,
                 lyrics,
                 prefQuality,
@@ -598,12 +602,12 @@ async function preloadNext() {
             // 预热音频缓冲，切歌时命中浏览器缓存
             preloadAudio.src = url
         } else {
-            preloadFailedId = song.id
+            preloadFailedKey = nextKey
         }
     } catch {
-        if (preloadingId === song.id) preloadFailedId = song.id
+        if (preloadingKey === nextKey) preloadFailedKey = nextKey
     } finally {
-        if (preloadingId === song.id) preloadingId = -1
+        if (preloadingKey === nextKey) preloadingKey = ""
     }
 }
 
@@ -663,7 +667,7 @@ function persistPosition(flush = false) {
     const song = player.currentSong
     if (!song) return
     lastTimeSave = nowMs()
-    void savePlaybackPosition(song.id, selectedTime(), flush)
+    void savePlaybackPosition(song, selectedTime(), flush)
 }
 
 function scheduleSeekPersist() {
@@ -942,13 +946,13 @@ async function loadAndPlay(song: SearchSong, seekTo = 0, isRetry = false) {
     if (!isRetry) audioRetryKey = ""
     const seq = ++loadSeq
     player.loading = true
-    playedShuffleIds.add(song.id)
+    playedShuffleIds.add(songKey(song))
     invalidatePlan()
-    preloadFailedId = -1
+    preloadFailedKey = ""
 
     try {
         const cached =
-            preloaded?.songId === song.id && preloaded.prefQuality === player.quality
+            preloaded?.songKey === songKey(song) && preloaded.prefQuality === player.quality
                 ? preloaded
                 : null
         if (cached) {
@@ -1013,7 +1017,12 @@ function startScrobbleTimer(song: SearchSong) {
     if (scrobbleTimer !== null) clearTimeout(scrobbleTimer)
     scrobbleTimer = setTimeout(() => {
         scrobbleTimer = null
-        if (lastPlayedSong?.id === song.id && !audio.paused && !audio.ended) {
+        if (
+            lastPlayedSong &&
+            songKey(lastPlayedSong) === songKey(song) &&
+            !audio.paused &&
+            !audio.ended
+        ) {
             void scrobbleSong(song, Math.floor(song.dt / 1000))
         }
     }, SUBMIT_INTERVAL)
@@ -1308,7 +1317,7 @@ export function clearQueue() {
     playedShuffleIds.clear()
     invalidatePlan()
     preloaded = null
-    preloadingId = -1
+    preloadingKey = ""
     preloadAudio.removeAttribute("src")
     preloadAudio.load()
     schedulePersist()

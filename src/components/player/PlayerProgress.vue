@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
 import { formatTime, player, seek } from "@/lib/player"
+import { trackKey } from "@/lib/providers"
 import PlayerSlider from "./PlayerSlider.vue"
 
 // 单独订阅播放时钟，进度变化不让整排控制按钮和弹窗重新渲染。
@@ -15,8 +16,10 @@ function commit(value: number) {
     preview.value = null
 }
 
+const currentKey = computed(() => (player.currentSong ? trackKey(player.currentSong) : ""))
+
 watch(
-    () => player.currentSong?.id,
+    () => currentKey.value,
     () => (preview.value = null),
 )
 </script>
@@ -27,7 +30,7 @@ watch(
             formatTime(displayTime)
         }}</span>
         <PlayerSlider
-            :key="player.currentSong?.id"
+            :key="currentKey"
             :model-value="ratio"
             class="flex-1"
             label="播放进度"

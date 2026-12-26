@@ -45,7 +45,9 @@ import {
     qualityIndex,
     type QualityOption,
 } from "@/lib/player"
-import { getVipLevel, isSongLiked, toggleLike, type VipLevel } from "@/lib/ncmActions"
+import { getVipLevel, type VipLevel } from "@/lib/ncmActions"
+import { isTrackLiked, toggleTrackLike } from "@/lib/libraryActions"
+import { trackKey } from "@/lib/providers"
 
 const queueOpen = ref(false)
 
@@ -95,16 +97,18 @@ const playModeLabel = computed(() => PLAY_MODE_LABEL[playMode.value])
 
 // ── 喜欢状态：切歌后丢弃过期结果 ──
 watch(
-    () => player.currentSong?.id,
-    async (id) => {
-        if (!id) {
+    () => (player.currentSong ? trackKey(player.currentSong) : ""),
+    async (key) => {
+        const currentSong = player.currentSong
+        if (!key || !currentSong) {
             liked.value = false
             return
         }
-        const current = id
+        const current = key
         try {
-            const likedNow = await isSongLiked(id)
-            if (player.currentSong?.id === current) liked.value = likedNow
+            const likedNow = await isTrackLiked(currentSong)
+            if (player.currentSong && trackKey(player.currentSong) === current)
+                liked.value = likedNow
         } catch {
             // 未登录或接口失败时保持默认未喜欢，不打扰用户
         }
@@ -115,14 +119,14 @@ watch(
 async function onLike() {
     const song = player.currentSong
     if (!song || likePending.value) return
-    const id = song.id
+    const current = trackKey(song)
     likePending.value = true
     try {
-        const nowLiked = await toggleLike(song)
-        if (player.currentSong?.id === id) liked.value = nowLiked
+        const nowLiked = await toggleTrackLike(song)
+        if (player.currentSong && trackKey(player.currentSong) === current) liked.value = nowLiked
         toast.success(nowLiked ? "已喜欢这首歌。" : "已取消喜欢。")
     } catch {
-        toast.error("操作失败，请确认已登录网易云账号。")
+        toast.error("操作失败，请稍后重试。")
     } finally {
         likePending.value = false
     }

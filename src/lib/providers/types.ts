@@ -73,8 +73,15 @@ export interface ProviderSongUrlResult {
 export interface ProviderLyricResult {
     lrc: string
     tlyric?: string
+    /** 逐字歌词（网易云 yrc / 第三方逐字格式），可选。 */
+    yrc?: string
+    ytlyric?: string
 }
 
+/**
+ * 音乐 Provider 能力接口：`search / songUrl / lyric` 为必备能力，
+ * 其余为可选能力，调用方需先检查方法是否存在或 `capabilities` 是否声明。
+ */
 export interface MusicProvider {
     id: string
     name: string
@@ -83,4 +90,10 @@ export interface MusicProvider {
     search(keywords: string, options?: ProviderSearchOptions): Promise<ProviderSearchResult>
     songUrl(track: Track, options?: ProviderSongUrlOptions): Promise<ProviderSongUrlResult>
     lyric(track: Track): Promise<ProviderLyricResult>
+    /** 搜索建议（可选）。 */
+    suggest?(keywords: string): Promise<Track[]>
+    /** 热搜关键词（可选）。 */
+    hotSearch?(): Promise<string[]>
+    /** 批量获取歌曲详情（可选）。 */
+    songDetail?(ids: Array<string | number>): Promise<Track[]>
 }
