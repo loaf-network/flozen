@@ -697,6 +697,7 @@ function finishCrossfade(
     lyrics: LyricLine[],
     fadeTime: number,
 ) {
+    if (lastPlayedSong) emitPlayerEvent({ type: "track-complete", song: lastPlayedSong })
     const duration = song.dt > 0 ? song.dt / 1000 : fadeTime
     const seekTo = clampTime(fadeTime, duration)
     audio.volume = player.volume
@@ -819,6 +820,7 @@ function onAudioEnded() {
         crossfadeEngine.finishNow()
         return
     }
+    if (lastPlayedSong) emitPlayerEvent({ type: "track-complete", song: lastPlayedSong })
     player.playing = false
     audioSpectrum.stopSpectrum()
     publishProgress(true)

@@ -388,3 +388,9 @@ src-tauri/
 - 听歌统计页：`AppSidebar.vue` 今日听歌胶囊在 `/app/settings/listening-stats` 时 `is-active`（`aria-current=page`）；该路由下侧栏与 `TitleBar.vue` 的设置齿轮 active 熄灭（`settingsNavActive`/`settingsActive`）。
 - `listeningStats.ts` 新增 `dailyPlays`（按日总次数）与 `trackPlays`（trackKey → name/artists/cover/count/lastPlayedAt）：`onPlayerEvent` 的 `song-change` → 首次 `play` 计一次（暂停恢复不重复），`getTrackPlayStats(20)` 按次数降序。`ListeningStats.vue` 顶部卡加「播放曲目 X 次」、新增「歌曲播放次数」列表（封面/歌名/歌手/次数）、最近 7 天加次数；清空同时清空。`flozen-listening-stats.json` 增 `plays`、`trackPlays` 键。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright 模拟 song-change → play 计次正常。
+
+### 2026-12-27 听歌统计简化为完整播放次数
+
+- 按用户要求去掉听歌时长统计与「歌曲播放次数」按歌曲排行，只统计「完整播放一首歌」的次数。`listeningStats.ts` 重写：仅 `dailyCompleted`（按日整数）+ `getToday/Week/Month/TotalCompletedCount`、`getRecentListeningDays`；删除 `daily`（秒）、`dailyPlays`、`trackPlays` 及 `formatListeningDuration`。
+- `player.ts` 在 `onAudioEnded`（普通自然结束）和 `finishCrossfade`（交叉淡入完成）发 `track-complete` 事件（`PlayerEventType` 新增，`PLUGIN_API.md` 同步）；`listeningStats` 只监听该事件计 1 次（切歌/暂停不算）。`ListeningStats.vue` 四卡改为「今日/本周/本月/累计完整播放 X 次」，最近 7 天按次数画条；删歌曲列表与所有时长文字。`AppSidebar.vue` 胶囊显示「今日 X 次」。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；Playwright 模拟 `track-complete` 计次 +1，`play` 不计。

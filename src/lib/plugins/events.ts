@@ -1,6 +1,6 @@
 import type { SearchSong } from "@/lib/api"
 
-export type PlayerEventType = "song-change" | "play" | "pause"
+export type PlayerEventType = "song-change" | "play" | "pause" | "track-complete"
 
 export interface PlayerEvent {
     type: PlayerEventType

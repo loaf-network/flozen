@@ -213,7 +213,7 @@ export function setup(api) {
         .app-root { --plugin-accent: var(--accent); }
     `)
 
-    // 播放器事件：song-change / play / pause
+    // 播放器事件：song-change / play / pause / track-complete
     const off = api.onPlayerEvent((event) => {
         console.log("[my-ui]", event.type, event.song?.name)
     })
@@ -227,7 +227,7 @@ export function setup(api) {
 - `plugin`：当前插件的只读信息。
 - `registerSettingsSection({ id, title, description?, mount })`：在设置 → 插件页注册一个设置区块；`mount(element)` 可以返回清理函数或 Promise。
 - `registerCommand({ id, title, description?, run })`：注册命令，命令会出现在全局搜索面板的「插件命令」中。
-- `onPlayerEvent(listener)`：监听 `song-change`、`play`、`pause`，返回取消订阅函数。
+- `onPlayerEvent(listener)`：监听 `song-change`、`play`、`pause`、`track-complete`，返回取消订阅函数。
 - `applyCss(css)`：向 `<head>` 注入插件样式，返回清理函数。
 - `notify(message)`：显示一条应用内提示。
 - `route()`：返回当前 hash 路由（例如 `/app/home`）。
