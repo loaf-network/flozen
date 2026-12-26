@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event"
 import type { TaskbarLyricsPayload } from "@/lib/taskbarLyrics"
 
@@ -9,11 +9,18 @@ const text = ref("")
 const translation = ref("")
 const themeLight = ref(false)
 const fontSize = ref(13)
+const fontWeight = ref(500)
 const opacity = ref(1)
 const textStyle = ref<"shadow" | "outline" | "none">("shadow")
+const align = ref<"left" | "center" | "right">("center")
+const showTranslation = ref(true)
+const textColor = ref<"auto" | "white" | "black">("auto")
 const overflowing = ref(false)
 const marqueeDistance = ref(0)
 const marqueeDuration = ref(8)
+const isLightThemeText = computed(() =>
+    textColor.value === "auto" ? themeLight.value : textColor.value === "black",
+)
 
 const rootEl = ref<HTMLElement>()
 const wrapEl = ref<HTMLElement>()
@@ -43,7 +50,7 @@ function measure() {
     }
 }
 
-watch([text, translation, active, fontSize], async () => {
+watch([text, translation, active, fontSize, fontWeight], async () => {
     await nextTick()
     measure()
 })
@@ -58,11 +65,19 @@ onMounted(async () => {
             translation.value = payload.translation ?? ""
             themeLight.value = Boolean(payload.themeLight)
             fontSize.value = typeof payload.fontSize === "number" ? payload.fontSize : 13
+            fontWeight.value = typeof payload.fontWeight === "number" ? payload.fontWeight : 500
             opacity.value = typeof payload.opacity === "number" ? payload.opacity : 1
             textStyle.value =
                 payload.textStyle === "outline" || payload.textStyle === "none"
                     ? payload.textStyle
                     : "shadow"
+            align.value =
+                payload.align === "left" || payload.align === "right" ? payload.align : "center"
+            showTranslation.value = payload.showTranslation !== false
+            textColor.value =
+                payload.textColor === "white" || payload.textColor === "black"
+                    ? payload.textColor
+                    : "auto"
         })
     } catch {
         // 非 Tauri 环境或事件不可用时保持空白
@@ -86,14 +101,17 @@ onBeforeUnmount(() => {
         ref="rootEl"
         class="lyrics-root"
         :class="{
-            'lyrics-root--light': themeLight,
+            'lyrics-root--light': isLightThemeText,
             'lyrics-root--idle': !playing,
             'text-style-outline': textStyle === 'outline',
             'text-style-shadow': textStyle === 'shadow',
             'text-style-none': textStyle === 'none',
+            'lyrics-root--align-left': align === 'left',
+            'lyrics-root--align-right': align === 'right',
         }"
         :style="{
             '--tb-font-size': `${fontSize}px`,
+            '--tb-font-weight': String(fontWeight),
             '--tb-opacity': String(opacity),
         }"
         aria-live="off"
@@ -117,7 +135,9 @@ onBeforeUnmount(() => {
                     {{ text }}
                 </span>
             </div>
-            <span v-if="translation" class="lyrics-translation">{{ translation }}</span>
+            <span v-if="showTranslation && translation" class="lyrics-translation">{{
+                translation
+            }}</span>
         </div>
     </div>
 </template>
@@ -152,6 +172,24 @@ onBeforeUnmount(() => {
 
 .lyrics-root--idle {
     opacity: calc(var(--tb-opacity, 1) * 0.68);
+}
+
+.lyrics-root--align-left {
+    justify-content: flex-start;
+}
+
+.lyrics-root--align-right {
+    justify-content: flex-end;
+}
+
+.lyrics-root--align-left .lyrics-content {
+    align-items: flex-start;
+    text-align: left;
+}
+
+.lyrics-root--align-right .lyrics-content {
+    align-items: flex-end;
+    text-align: right;
 }
 
 .text-style-shadow .lyrics-text,
@@ -208,7 +246,7 @@ onBeforeUnmount(() => {
 .lyrics-text {
     display: inline-block;
     font-size: var(--tb-font-size, 13px);
-    font-weight: 500;
+    font-weight: var(--tb-font-weight, 500);
     line-height: 1.3;
     letter-spacing: 0.01em;
     white-space: nowrap;
@@ -225,6 +263,7 @@ onBeforeUnmount(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: calc(var(--tb-font-size, 13px) * 0.8);
+    font-weight: var(--tb-font-weight, 500);
     line-height: 1.25;
     opacity: 0.85;
 }

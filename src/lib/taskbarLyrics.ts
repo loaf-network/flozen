@@ -1,7 +1,13 @@
 import { watch } from "vue"
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event"
-import { loadConfig, type TaskbarLyricsPosition, type TaskbarLyricsTextStyle } from "./store"
+import {
+    loadConfig,
+    type TaskbarLyricsAlign,
+    type TaskbarLyricsPosition,
+    type TaskbarLyricsTextColor,
+    type TaskbarLyricsTextStyle,
+} from "./store"
 import { trackKey } from "./providers/identity"
 import { player } from "./player"
 
@@ -12,8 +18,12 @@ export interface TaskbarLyricsPayload {
     translation: string
     themeLight: boolean
     fontSize: number
+    fontWeight: number
     opacity: number
     textStyle: TaskbarLyricsTextStyle
+    align: TaskbarLyricsAlign
+    showTranslation: boolean
+    textColor: TaskbarLyricsTextColor
 }
 
 interface TaskbarLyricsSyncResult {
@@ -32,9 +42,15 @@ let enabled = false
 let position: TaskbarLyricsPosition = "right"
 let width = 420
 let offsetX = 0
+let offsetY = 0
+let height = 0
 let fontSize = 13
+let fontWeight = 500
 let opacity = 1
 let textStyle: TaskbarLyricsTextStyle = "shadow"
+let align: TaskbarLyricsAlign = "center"
+let showTranslation = true
+let textColor: TaskbarLyricsTextColor = "auto"
 let taskbarSupported = false
 let themeLight = false
 let syncing = false
@@ -51,19 +67,37 @@ function normalizePosition(value: unknown): TaskbarLyricsPosition {
 function normalizeWidth(value: unknown): number {
     const parsed = typeof value === "number" ? value : Number(value)
     if (!Number.isFinite(parsed)) return 420
-    return Math.round(Math.min(900, Math.max(240, parsed)))
+    return Math.round(Math.min(1200, Math.max(120, parsed)))
 }
 
 function normalizeOffsetX(value: unknown): number {
     const parsed = typeof value === "number" ? value : Number(value)
     if (!Number.isFinite(parsed)) return 0
-    return Math.round(Math.min(600, Math.max(-600, parsed)))
+    return Math.round(Math.min(2000, Math.max(-2000, parsed)))
+}
+
+function normalizeOffsetY(value: unknown): number {
+    const parsed = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(parsed)) return 0
+    return Math.round(Math.min(1000, Math.max(-1000, parsed)))
+}
+
+function normalizeHeight(value: unknown): number {
+    const parsed = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(parsed)) return 0
+    return Math.round(Math.min(120, Math.max(0, parsed)))
 }
 
 function normalizeFontSize(value: unknown): number {
     const parsed = typeof value === "number" ? value : Number(value)
     if (!Number.isFinite(parsed)) return 13
-    return Math.round(Math.min(24, Math.max(10, parsed)))
+    return Math.round(Math.min(48, Math.max(10, parsed)))
+}
+
+function normalizeFontWeight(value: unknown): number {
+    const parsed = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(parsed)) return 500
+    return Math.round(Math.min(800, Math.max(300, parsed)) / 100) * 100
 }
 
 function normalizeOpacity(value: unknown): number {
@@ -76,6 +110,14 @@ function normalizeTextStyle(value: unknown): TaskbarLyricsTextStyle {
     return TASKBAR_TEXT_STYLES.includes(value as TaskbarLyricsTextStyle)
         ? (value as TaskbarLyricsTextStyle)
         : "shadow"
+}
+
+function normalizeAlign(value: unknown): TaskbarLyricsAlign {
+    return value === "left" || value === "right" ? value : "center"
+}
+
+function normalizeTextColor(value: unknown): TaskbarLyricsTextColor {
+    return value === "white" || value === "black" ? value : "auto"
 }
 
 async function ensurePlatform(): Promise<boolean> {
@@ -99,8 +141,12 @@ function buildPayload(): TaskbarLyricsPayload {
             translation: "",
             themeLight,
             fontSize,
+            fontWeight,
             opacity,
             textStyle,
+            align,
+            showTranslation,
+            textColor,
         }
     }
     const line = player.lyrics[player.currentLyricIndex]
@@ -118,8 +164,12 @@ function buildPayload(): TaskbarLyricsPayload {
         translation,
         themeLight,
         fontSize,
+        fontWeight,
         opacity,
         textStyle,
+        align,
+        showTranslation,
+        textColor,
     }
 }
 
@@ -138,6 +188,8 @@ async function syncLayout() {
             position,
             width,
             offsetX,
+            offsetY,
+            height,
         })
         taskbarSupported = Boolean(result.supported)
         if (typeof result.themeLight === "boolean" && result.themeLight !== themeLight) {
@@ -197,9 +249,15 @@ async function applyConfig(): Promise<boolean> {
     position = normalizePosition(config.taskbarLyricsPosition)
     width = normalizeWidth(config.taskbarLyricsWidth)
     offsetX = normalizeOffsetX(config.taskbarLyricsOffsetX)
+    offsetY = normalizeOffsetY(config.taskbarLyricsOffsetY)
+    height = normalizeHeight(config.taskbarLyricsHeight)
     fontSize = normalizeFontSize(config.taskbarLyricsFontSize)
+    fontWeight = normalizeFontWeight(config.taskbarLyricsFontWeight)
     opacity = normalizeOpacity(config.taskbarLyricsOpacity)
     textStyle = normalizeTextStyle(config.taskbarLyricsTextStyle)
+    align = normalizeAlign(config.taskbarLyricsAlign)
+    showTranslation = config.taskbarLyricsShowTranslation !== false
+    textColor = normalizeTextColor(config.taskbarLyricsTextColor)
     const supported = await ensurePlatform()
     taskbarSupported = supported
     if (!supported) return false

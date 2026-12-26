@@ -16,8 +16,10 @@ pub fn sync_taskbar_lyrics(
     position: String,
     width: u32,
     offset_x: i32,
+    offset_y: i32,
+    height: u32,
 ) -> Result<TaskbarLyricsSync, String> {
-    imp::sync(&app, visible, &position, width, offset_x)
+    imp::sync(&app, visible, &position, width, offset_x, offset_y, height)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -72,7 +74,9 @@ mod imp {
     #[derive(Clone, Copy)]
     struct LyricsLayout {
         x: i32,
+        y: i32,
         width: i32,
+        height: i32,
     }
 
     fn hide_window(window: &tauri::WebviewWindow) {
@@ -274,27 +278,54 @@ mod imp {
             && rect.bottom >= mon.bottom - 1
     }
 
+    fn monitor_rect(window: HWND) -> Option<RECT> {
+        let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
+        if monitor.0.is_null() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+            return None;
+        }
+        Some(info.rcMonitor)
+    }
+
     fn compute_layout(
         taskbar: &RECT,
         areas: &TaskbarAreas,
+        monitor: &RECT,
         scale: f64,
         position: &str,
         width: u32,
+        height: u32,
         offset_x: i32,
+        offset_y: i32,
     ) -> Option<LyricsLayout> {
         let taskbar_width = taskbar.right - taskbar.left;
-        if taskbar_width <= 0 {
+        let taskbar_height = taskbar.bottom - taskbar.top;
+        let screen_width = monitor.right - monitor.left;
+        let screen_height = monitor.bottom - monitor.top;
+        if taskbar_width <= 0 || taskbar_height <= 0 || screen_width <= 0 || screen_height <= 0 {
             return None;
         }
+
         let margin = (8.0 * scale).round() as i32;
         let min_segment = (120.0 * scale).round() as i32;
         let content_left = taskbar.left + margin;
         let content_right = areas.tray_left.unwrap_or(taskbar.right) - margin;
-        if content_right - content_left < min_segment {
-            return None;
+        let requested = ((width.clamp(120, 1200) as f64) * scale).round() as i32;
+        let target_width = requested.min(screen_width).max(1);
+        let target_height = if height == 0 {
+            taskbar_height
+        } else {
+            ((height.clamp(16, 120) as f64) * scale).round() as i32
         }
+        .min(screen_height)
+        .max(1);
 
-        let requested = ((width.clamp(200, 1200) as f64) * scale).round() as i32;
         let has_icons = matches!((areas.icon_left, areas.icon_right), (Some(left), Some(right)) if right > left);
 
         let (left_seg, right_seg) = if has_icons {
@@ -303,10 +334,8 @@ mod imp {
             let left_end = (icon_left - margin).min(content_right);
             let right_start = (icon_right + margin).max(content_left);
             (
-                (left_end - content_left >= min_segment)
-                    .then_some((content_left, left_end)),
-                (content_right - right_start >= min_segment)
-                    .then_some((right_start, content_right)),
+                (left_end - content_left >= min_segment).then_some((content_left, left_end)),
+                (content_right - right_start >= min_segment).then_some((right_start, content_right)),
             )
         } else {
             (
@@ -316,49 +345,53 @@ mod imp {
             )
         };
 
-        // 避免覆盖开始按钮、应用图标与系统托盘：优先选择对应一侧的空白区域，空间不足时自动收窄。
-        let (seg_left, seg_right, align) = match position {
-            "left" => match (left_seg, right_seg) {
-                (Some(seg), _) => (seg.0, seg.1, "left"),
-                (None, Some(seg)) => (seg.0, seg.1, "left"),
-                (None, None) => return None,
-            },
-            "center" => {
-                let seg = match (left_seg, right_seg) {
-                    (Some(left), Some(right)) => {
-                        if right.1 - right.0 >= left.1 - left.0 {
-                            right
-                        } else {
-                            left
-                        }
+        // 先用空白区作为默认锚点（保持默认不挡图标）；X/Y 偏移可越过锚点自由定位，最终只受屏幕边界限制。
+        let picked = match position {
+            "left" => left_seg.or(right_seg).map(|seg| (seg.0, seg.1, "left")),
+            "center" => match (left_seg, right_seg) {
+                (Some(left), Some(right)) => {
+                    if right.1 - right.0 >= left.1 - left.0 {
+                        Some((right.0, right.1, "center"))
+                    } else {
+                        Some((left.0, left.1, "center"))
                     }
-                    (Some(left), None) => left,
-                    (None, Some(right)) => right,
-                    (None, None) => return None,
-                };
-                (seg.0, seg.1, "center")
-            }
-            _ => match (right_seg, left_seg) {
-                (Some(seg), _) => (seg.0, seg.1, "right"),
-                (None, Some(seg)) => (seg.0, seg.1, "right"),
-                (None, None) => return None,
+                }
+                (Some(left), None) => Some((left.0, left.1, "center")),
+                (None, Some(right)) => Some((right.0, right.1, "center")),
+                (None, None) => None,
             },
+            _ => right_seg.or(left_seg).map(|seg| (seg.0, seg.1, "right")),
         };
+        let (seg_left, seg_right, align) = picked.unwrap_or_else(|| {
+            let align = if position == "left" {
+                "left"
+            } else if position == "center" {
+                "center"
+            } else {
+                "right"
+            };
+            (taskbar.left, taskbar.right, align)
+        });
 
-        let seg_width = seg_right - seg_left;
-        let target_width = requested.min(seg_width);
-        if target_width < (80.0 * scale).round() as i32 {
-            return None;
-        }
+        let seg_width = (seg_right - seg_left).max(1);
         let base_x = match align {
             "left" => seg_left,
             "center" => seg_left + (seg_width - target_width) / 2,
             _ => seg_right - target_width,
         };
-        let shifted = base_x + (offset_x as f64 * scale).round() as i32;
+        let x = base_x + (offset_x as f64 * scale).round() as i32;
+        let max_x = (monitor.right - target_width).max(monitor.left);
+        let x = x.clamp(monitor.left, max_x);
+
+        let y = taskbar.top + (offset_y as f64 * scale).round() as i32;
+        let max_y = (monitor.bottom - target_height).max(monitor.top);
+        let y = y.clamp(monitor.top, max_y);
+
         Some(LyricsLayout {
-            x: shifted.clamp(seg_left, seg_right - target_width),
+            x,
+            y,
             width: target_width,
+            height: target_height,
         })
     }
 
@@ -368,6 +401,8 @@ mod imp {
         position: &str,
         width: u32,
         offset_x: i32,
+        offset_y: i32,
+        height: u32,
     ) -> Result<TaskbarLyricsSync, String> {
         let window = app
             .get_webview_window("taskbar-lyrics")
@@ -422,7 +457,10 @@ mod imp {
         }
 
         let areas = collect_taskbar_areas(tray);
-        let Some(layout) = compute_layout(&taskbar, &areas, scale, position, width, offset_x) else {
+        let monitor = monitor_rect(tray).unwrap_or(taskbar);
+        let Some(layout) = compute_layout(
+            &taskbar, &areas, &monitor, scale, position, width, height, offset_x, offset_y,
+        ) else {
             hide_window(&window);
             return Ok(TaskbarLyricsSync {
                 supported: true,
@@ -447,16 +485,14 @@ mod imp {
         LYRICS_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
         TRAY_HWND.store(tray.0 as isize, Ordering::Relaxed);
 
-        let y = taskbar.top;
-        let target_height = taskbar_height;
         let mut current = RECT::default();
         let rect_ok = unsafe { GetWindowRect(hwnd, &mut current) }.is_ok();
         let currently_visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
         let geometry_changed = !rect_ok
             || current.left != layout.x
-            || current.top != y
+            || current.top != layout.y
             || current.right - current.left != layout.width
-            || current.bottom - current.top != target_height;
+            || current.bottom - current.top != layout.height;
 
         if geometry_changed || !currently_visible {
             let _ = window.set_ignore_cursor_events(true);
@@ -467,9 +503,9 @@ mod imp {
                     hwnd,
                     Some(HWND_TOPMOST),
                     layout.x,
-                    y,
+                    layout.y,
                     layout.width,
-                    target_height,
+                    layout.height,
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 )
                 .map_err(|error| error.to_string())?;
@@ -509,6 +545,8 @@ mod imp {
         _position: &str,
         _width: u32,
         _offset_x: i32,
+        _offset_y: i32,
+        _height: u32,
     ) -> Result<TaskbarLyricsSync, String> {
         Ok(TaskbarLyricsSync {
             supported: false,

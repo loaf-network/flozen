@@ -358,3 +358,8 @@ src-tauri/
 
 - `PlayQueuePanel.vue` 弃用 HTML5 drag/draggable（Tauri WebView2 会被原生拖放拦截），改为 pointer 事件 + `setPointerCapture` 的 `.grip` 拖动手柄：按行中点实时 `moveQueueItem`、拖到列表边缘自动滚动、`.queue-item--dragging` 高亮；手柄支持 ↑/↓ 键盘排序并保持焦点。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；浏览器实测拖动与键盘排序。
+
+### 2026-12-26 任务栏歌词深度自定义（X/Y 偏移）
+
+- `taskbar_lyrics.rs`：`sync_taskbar_lyrics` 新增 `offset_y`/`height` 参数；`compute_layout` 以旧空白区段为默认锚点，`offsetX/offsetY` 按 DPI 换算后不再夹回图标区，只夹在显示器边界内；`height=0` 沿用任务栏高度。`store.ts`/`taskbarLyrics.ts` 新增 `taskbarLyricsOffsetY`、`taskbarLyricsHeight`、`taskbarLyricsFontWeight`、`taskbarLyricsAlign`、`taskbarLyricsShowTranslation`、`taskbarLyricsTextColor`，并放宽宽度/字号/偏移范围。
+- `pages/settings/TaskbarLyrics.vue` 重写：X/Y 轴偏移、宽度、高度、字号数字输入（应用/回车），字体粗细、文字对齐、文字颜色、显示译文、恢复默认样式；窗口 `TaskbarLyrics.vue` 支持字重/对齐/颜色/译文开关。校验：`npm run lint`、`npx vue-tsc --noEmit`、`cargo check` 通过；实机改 Y 偏移 -20 后窗口 y 从 1716 到 1681（-20×1.75 DPI）。

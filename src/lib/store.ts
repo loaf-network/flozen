@@ -18,6 +18,8 @@ export type AccentId = "flozen" | "blue" | "violet" | "green" | "graphite"
 export type Density = "comfortable" | "compact"
 export type TaskbarLyricsPosition = "left" | "center" | "right"
 export type TaskbarLyricsTextStyle = "shadow" | "outline" | "none"
+export type TaskbarLyricsAlign = "left" | "center" | "right"
+export type TaskbarLyricsTextColor = "auto" | "white" | "black"
 export type EqualizerPresetId =
     "flat" | "pop" | "rock" | "jazz" | "classical" | "bass" | "vocal" | "custom"
 
@@ -56,9 +58,15 @@ const DEFAULTS = {
     taskbarLyricsPosition: "right" as TaskbarLyricsPosition,
     taskbarLyricsWidth: 420,
     taskbarLyricsOffsetX: 0,
+    taskbarLyricsOffsetY: 0,
+    taskbarLyricsHeight: 0,
     taskbarLyricsFontSize: 13,
+    taskbarLyricsFontWeight: 500,
     taskbarLyricsOpacity: 1,
     taskbarLyricsTextStyle: "shadow" as TaskbarLyricsTextStyle,
+    taskbarLyricsAlign: "center" as TaskbarLyricsAlign,
+    taskbarLyricsShowTranslation: true,
+    taskbarLyricsTextColor: "auto" as TaskbarLyricsTextColor,
     equalizerEnabled: false,
     equalizerPreset: "flat" as EqualizerPresetId,
     equalizerBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as number[],
