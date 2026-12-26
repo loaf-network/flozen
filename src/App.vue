@@ -14,8 +14,9 @@ import {
     loadTheme,
     watchSystemTheme,
 } from "@/lib/store"
-import { next, prev, toggle } from "@/lib/player"
-import { syncCloseToTray } from "@/lib/desktop"
+import { next, player, prev, toggle } from "@/lib/player"
+import { trackKey } from "@/lib/providers"
+import { setTrayState, syncCloseToTray } from "@/lib/desktop"
 import { disposeTaskbarLyrics, initTaskbarLyrics } from "@/lib/taskbarLyrics"
 import { applyCustomization, installCustomizeApi } from "@/lib/customize"
 import { webUiManager } from "@/lib/plugins"
@@ -72,6 +73,7 @@ applyTheme(getThemeSync())
 watchSystemTheme()
 
 let unlistenTray: UnlistenFn[] = []
+let stopTrayStateWatch: (() => void) | undefined
 
 onMounted(async () => {
     window.addEventListener("keydown", onKeydown)
@@ -93,6 +95,23 @@ onMounted(async () => {
         } catch {
             // 托盘事件不可用时忽略，不影响主界面
         }
+        stopTrayStateWatch = watch(
+            () =>
+                [
+                    player.currentSong ? trackKey(player.currentSong) : "",
+                    player.currentSong?.name ?? "",
+                    player.currentSong?.ar?.map((artist) => artist.name).join(" / ") ?? "",
+                    player.playing,
+                ] as const,
+            ([, title, artist, playing]) => {
+                void setTrayState({
+                    title: title || undefined,
+                    artist: artist || undefined,
+                    playing,
+                }).catch(() => {})
+            },
+            { immediate: true },
+        )
     }
     void webUiManager.refresh()
     void initTaskbarLyrics()
@@ -102,6 +121,7 @@ onBeforeUnmount(() => {
     window.removeEventListener("keydown", onKeydown)
     for (const stop of unlistenTray) stop()
     unlistenTray = []
+    stopTrayStateWatch?.()
     disposeTaskbarLyrics()
 })
 </script>

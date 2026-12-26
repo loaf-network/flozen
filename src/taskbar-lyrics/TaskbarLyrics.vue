@@ -8,6 +8,9 @@ const playing = ref(false)
 const text = ref("")
 const translation = ref("")
 const themeLight = ref(false)
+const fontSize = ref(13)
+const opacity = ref(1)
+const textStyle = ref<"shadow" | "outline" | "none">("shadow")
 const overflowing = ref(false)
 const marqueeDistance = ref(0)
 const marqueeDuration = ref(8)
@@ -40,7 +43,7 @@ function measure() {
     }
 }
 
-watch([text, translation, active], async () => {
+watch([text, translation, active, fontSize], async () => {
     await nextTick()
     measure()
 })
@@ -54,6 +57,12 @@ onMounted(async () => {
             text.value = payload.text ?? ""
             translation.value = payload.translation ?? ""
             themeLight.value = Boolean(payload.themeLight)
+            fontSize.value = typeof payload.fontSize === "number" ? payload.fontSize : 13
+            opacity.value = typeof payload.opacity === "number" ? payload.opacity : 1
+            textStyle.value =
+                payload.textStyle === "outline" || payload.textStyle === "none"
+                    ? payload.textStyle
+                    : "shadow"
         })
     } catch {
         // 非 Tauri 环境或事件不可用时保持空白
@@ -79,6 +88,13 @@ onBeforeUnmount(() => {
         :class="{
             'lyrics-root--light': themeLight,
             'lyrics-root--idle': !playing,
+            'text-style-outline': textStyle === 'outline',
+            'text-style-shadow': textStyle === 'shadow',
+            'text-style-none': textStyle === 'none',
+        }"
+        :style="{
+            '--tb-font-size': `${fontSize}px`,
+            '--tb-opacity': String(opacity),
         }"
         aria-live="off"
     >
@@ -120,9 +136,8 @@ onBeforeUnmount(() => {
     font-family:
         -apple-system, "Segoe UI Variable Text", "Segoe UI", "MiSans", "PingFang SC",
         "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-    text-shadow:
-        0 1px 2px rgb(0 0 0 / 0.55),
-        0 0 6px rgb(0 0 0 / 0.25);
+    --tb-stroke-color: rgb(0 0 0 / 0.75);
+    opacity: var(--tb-opacity, 1);
     user-select: none;
     pointer-events: none;
     transition:
@@ -132,11 +147,35 @@ onBeforeUnmount(() => {
 
 .lyrics-root--light {
     color: rgb(24 24 27 / 0.92);
-    text-shadow: none;
+    --tb-stroke-color: rgb(255 255 255 / 0.85);
 }
 
 .lyrics-root--idle {
-    opacity: 0.68;
+    opacity: calc(var(--tb-opacity, 1) * 0.68);
+}
+
+.text-style-shadow .lyrics-text,
+.text-style-shadow .lyrics-translation {
+    text-shadow:
+        0 1px 2px rgb(0 0 0 / 0.55),
+        0 0 6px rgb(0 0 0 / 0.25);
+}
+
+.lyrics-root--light.text-style-shadow .lyrics-text,
+.lyrics-root--light.text-style-shadow .lyrics-translation {
+    text-shadow: none;
+}
+
+.text-style-outline .lyrics-text,
+.text-style-outline .lyrics-translation {
+    -webkit-text-stroke: 1.5px var(--tb-stroke-color);
+    paint-order: stroke fill;
+    text-shadow: none;
+}
+
+.text-style-none .lyrics-text,
+.text-style-none .lyrics-translation {
+    text-shadow: none;
 }
 
 .lyrics-content {
@@ -168,7 +207,7 @@ onBeforeUnmount(() => {
 
 .lyrics-text {
     display: inline-block;
-    font-size: 13px;
+    font-size: var(--tb-font-size, 13px);
     font-weight: 500;
     line-height: 1.3;
     letter-spacing: 0.01em;
@@ -185,7 +224,7 @@ onBeforeUnmount(() => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 10.5px;
+    font-size: calc(var(--tb-font-size, 13px) * 0.8);
     line-height: 1.25;
     opacity: 0.85;
 }

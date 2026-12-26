@@ -15,3 +15,17 @@ export async function setAutostartEnabled(enabled: boolean): Promise<void> {
     if (!isTauri()) throw new Error("仅桌面应用可用")
     await invoke("set_autostart_enabled", { enabled })
 }
+
+/** 同步当前歌曲与播放状态到托盘菜单。 */
+export async function setTrayState(state: {
+    title?: string
+    artist?: string
+    playing: boolean
+}): Promise<void> {
+    if (!isTauri()) return
+    await invoke("set_tray_state", {
+        title: state.title ?? null,
+        artist: state.artist ?? null,
+        playing: state.playing,
+    })
+}

@@ -15,8 +15,9 @@ pub fn sync_taskbar_lyrics(
     visible: bool,
     position: String,
     width: u32,
+    offset_x: i32,
 ) -> Result<TaskbarLyricsSync, String> {
-    imp::sync(&app, visible, &position, width)
+    imp::sync(&app, visible, &position, width, offset_x)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -279,6 +280,7 @@ mod imp {
         scale: f64,
         position: &str,
         width: u32,
+        offset_x: i32,
     ) -> Option<LyricsLayout> {
         let taskbar_width = taskbar.right - taskbar.left;
         if taskbar_width <= 0 {
@@ -348,13 +350,14 @@ mod imp {
         if target_width < (80.0 * scale).round() as i32 {
             return None;
         }
-        let x = match align {
+        let base_x = match align {
             "left" => seg_left,
             "center" => seg_left + (seg_width - target_width) / 2,
             _ => seg_right - target_width,
         };
+        let shifted = base_x + (offset_x as f64 * scale).round() as i32;
         Some(LyricsLayout {
-            x: x.clamp(seg_left, seg_right - target_width),
+            x: shifted.clamp(seg_left, seg_right - target_width),
             width: target_width,
         })
     }
@@ -364,6 +367,7 @@ mod imp {
         visible: bool,
         position: &str,
         width: u32,
+        offset_x: i32,
     ) -> Result<TaskbarLyricsSync, String> {
         let window = app
             .get_webview_window("taskbar-lyrics")
@@ -418,7 +422,7 @@ mod imp {
         }
 
         let areas = collect_taskbar_areas(tray);
-        let Some(layout) = compute_layout(&taskbar, &areas, scale, position, width) else {
+        let Some(layout) = compute_layout(&taskbar, &areas, scale, position, width, offset_x) else {
             hide_window(&window);
             return Ok(TaskbarLyricsSync {
                 supported: true,
@@ -504,6 +508,7 @@ mod imp {
         _visible: bool,
         _position: &str,
         _width: u32,
+        _offset_x: i32,
     ) -> Result<TaskbarLyricsSync, String> {
         Ok(TaskbarLyricsSync {
             supported: false,

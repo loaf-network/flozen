@@ -17,6 +17,7 @@ export type ThemeMode = "dark" | "light" | "auto"
 export type AccentId = "flozen" | "blue" | "violet" | "green" | "graphite"
 export type Density = "comfortable" | "compact"
 export type TaskbarLyricsPosition = "left" | "center" | "right"
+export type TaskbarLyricsTextStyle = "shadow" | "outline" | "none"
 
 export const ACCENTS: Record<AccentId, { label: string; light: string; dark: string }> = {
     flozen: { label: "暖红", light: "oklch(0.575 0.19 22)", dark: "oklch(0.665 0.175 22)" },
@@ -50,6 +51,10 @@ const DEFAULTS = {
     taskbarLyrics: false,
     taskbarLyricsPosition: "right" as TaskbarLyricsPosition,
     taskbarLyricsWidth: 420,
+    taskbarLyricsOffsetX: 0,
+    taskbarLyricsFontSize: 13,
+    taskbarLyricsOpacity: 1,
+    taskbarLyricsTextStyle: "shadow" as TaskbarLyricsTextStyle,
 }
 
 type Config = typeof DEFAULTS

@@ -184,6 +184,11 @@ fn set_gpu_preference(mode: u32) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
+    if !desktop::ensure_single_instance() {
+        return;
+    }
+
     #[cfg(target_os = "windows")]
     setup_windows_identity();
 
@@ -236,6 +241,8 @@ pub fn run() {
             plugin_runtime::plugin_install,
             #[cfg(desktop)]
             desktop::set_close_to_tray,
+            #[cfg(desktop)]
+            desktop::set_tray_state,
             #[cfg(desktop)]
             desktop::get_autostart_enabled,
             #[cfg(desktop)]

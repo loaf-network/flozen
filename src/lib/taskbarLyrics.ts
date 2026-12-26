@@ -1,7 +1,7 @@
 import { watch } from "vue"
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event"
-import { loadConfig, type TaskbarLyricsPosition } from "./store"
+import { loadConfig, type TaskbarLyricsPosition, type TaskbarLyricsTextStyle } from "./store"
 import { trackKey } from "./providers/identity"
 import { player } from "./player"
 
@@ -11,6 +11,9 @@ export interface TaskbarLyricsPayload {
     text: string
     translation: string
     themeLight: boolean
+    fontSize: number
+    opacity: number
+    textStyle: TaskbarLyricsTextStyle
 }
 
 interface TaskbarLyricsSyncResult {
@@ -20,6 +23,7 @@ interface TaskbarLyricsSyncResult {
 }
 
 const TASKBAR_POSITIONS: TaskbarLyricsPosition[] = ["left", "center", "right"]
+const TASKBAR_TEXT_STYLES: TaskbarLyricsTextStyle[] = ["shadow", "outline", "none"]
 
 let platformChecked = false
 let platformSupported = false
@@ -27,6 +31,10 @@ let started = false
 let enabled = false
 let position: TaskbarLyricsPosition = "right"
 let width = 420
+let offsetX = 0
+let fontSize = 13
+let opacity = 1
+let textStyle: TaskbarLyricsTextStyle = "shadow"
 let taskbarSupported = false
 let themeLight = false
 let syncing = false
@@ -44,6 +52,30 @@ function normalizeWidth(value: unknown): number {
     const parsed = typeof value === "number" ? value : Number(value)
     if (!Number.isFinite(parsed)) return 420
     return Math.round(Math.min(900, Math.max(240, parsed)))
+}
+
+function normalizeOffsetX(value: unknown): number {
+    const parsed = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(parsed)) return 0
+    return Math.round(Math.min(600, Math.max(-600, parsed)))
+}
+
+function normalizeFontSize(value: unknown): number {
+    const parsed = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(parsed)) return 13
+    return Math.round(Math.min(24, Math.max(10, parsed)))
+}
+
+function normalizeOpacity(value: unknown): number {
+    const parsed = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(parsed)) return 1
+    return Math.round(Math.min(1, Math.max(0.3, parsed)) * 100) / 100
+}
+
+function normalizeTextStyle(value: unknown): TaskbarLyricsTextStyle {
+    return TASKBAR_TEXT_STYLES.includes(value as TaskbarLyricsTextStyle)
+        ? (value as TaskbarLyricsTextStyle)
+        : "shadow"
 }
 
 async function ensurePlatform(): Promise<boolean> {
@@ -66,6 +98,9 @@ function buildPayload(): TaskbarLyricsPayload {
             text: "",
             translation: "",
             themeLight,
+            fontSize,
+            opacity,
+            textStyle,
         }
     }
     const line = player.lyrics[player.currentLyricIndex]
@@ -82,6 +117,9 @@ function buildPayload(): TaskbarLyricsPayload {
         text,
         translation,
         themeLight,
+        fontSize,
+        opacity,
+        textStyle,
     }
 }
 
@@ -99,6 +137,7 @@ async function syncLayout() {
             visible: shouldShow,
             position,
             width,
+            offsetX,
         })
         taskbarSupported = Boolean(result.supported)
         if (typeof result.themeLight === "boolean" && result.themeLight !== themeLight) {
@@ -155,6 +194,10 @@ async function applyConfig(): Promise<boolean> {
     enabled = Boolean(config.taskbarLyrics)
     position = normalizePosition(config.taskbarLyricsPosition)
     width = normalizeWidth(config.taskbarLyricsWidth)
+    offsetX = normalizeOffsetX(config.taskbarLyricsOffsetX)
+    fontSize = normalizeFontSize(config.taskbarLyricsFontSize)
+    opacity = normalizeOpacity(config.taskbarLyricsOpacity)
+    textStyle = normalizeTextStyle(config.taskbarLyricsTextStyle)
     const supported = await ensurePlatform()
     taskbarSupported = supported
     if (!supported) return false
