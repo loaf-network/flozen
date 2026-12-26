@@ -353,3 +353,8 @@ src-tauri/
 
 - `PlayerControls.vue` 工具行右侧新增歌词模糊切换按钮（Eye/EyeOff），与歌词偏移、加入歌单、播放队列同组；`Player.vue` 删除歌词区右上角原按钮及相关样式。
 - 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过。
+
+### 2026-12-26 播放列表拖拽排序重写
+
+- `PlayQueuePanel.vue` 弃用 HTML5 drag/draggable（Tauri WebView2 会被原生拖放拦截），改为 pointer 事件 + `setPointerCapture` 的 `.grip` 拖动手柄：按行中点实时 `moveQueueItem`、拖到列表边缘自动滚动、`.queue-item--dragging` 高亮；手柄支持 ↑/↓ 键盘排序并保持焦点。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过；浏览器实测拖动与键盘排序。

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue"
+import { nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { X, Trash2, GripVertical, Music } from "@lucide/vue"
 import {
     player,
@@ -36,27 +36,126 @@ watch(
     },
 )
 
-const dragFrom = ref<number | null>(null)
-const dragOver = ref<number | null>(null)
+const dragIndex = ref<number | null>(null)
+let dragPointerId: number | null = null
+let dragLastY = 0
+let dragScrollFrame = 0
+let dragPreviousCursor = ""
+let dragPreviousUserSelect = ""
 
-function onDragStart(i: number) {
-    dragFrom.value = i
+function queueRows(): HTMLElement[] {
+    return Array.from(listEl.value?.querySelectorAll<HTMLElement>(".queue-item") ?? [])
 }
-function onDragOver(e: DragEvent, i: number) {
-    e.preventDefault()
-    dragOver.value = i
-}
-function onDrop(i: number) {
-    if (dragFrom.value !== null && dragFrom.value !== i) {
-        moveQueueItem(dragFrom.value, i)
+
+/** 按指针所在行计算落点，并实时交换队列顺序。 */
+function setDragTarget(clientY: number) {
+    if (dragIndex.value === null) return
+    const rows = queueRows()
+    if (!rows.length) return
+    let target = rows.length - 1
+    for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect()
+        if (clientY < rect.top + rect.height / 2) {
+            target = i
+            break
+        }
     }
-    dragFrom.value = null
-    dragOver.value = null
+    if (target !== dragIndex.value) {
+        moveQueueItem(dragIndex.value, target)
+        dragIndex.value = target
+    }
 }
-function onDragEnd() {
-    dragFrom.value = null
-    dragOver.value = null
+
+function stopDragAutoScroll() {
+    if (dragScrollFrame) cancelAnimationFrame(dragScrollFrame)
+    dragScrollFrame = 0
 }
+
+function stepDragAutoScroll() {
+    if (dragIndex.value === null) return
+    const list = listEl.value
+    if (list) {
+        const rect = list.getBoundingClientRect()
+        const edge = Math.min(56, rect.height / 4)
+        let delta = 0
+        if (dragLastY < rect.top + edge && list.scrollTop > 0) {
+            delta = -Math.max(4, Math.ceil(((rect.top + edge - dragLastY) / edge) * 18))
+        } else if (
+            dragLastY > rect.bottom - edge &&
+            list.scrollTop + list.clientHeight < list.scrollHeight
+        ) {
+            delta = Math.max(4, Math.ceil(((dragLastY - (rect.bottom - edge)) / edge) * 18))
+        }
+        if (delta) {
+            list.scrollTop += delta
+            setDragTarget(dragLastY)
+        }
+    }
+    dragScrollFrame = requestAnimationFrame(stepDragAutoScroll)
+}
+
+function onDragPointerDown(e: PointerEvent, i: number) {
+    if (e.button !== 0 || dragIndex.value !== null) return
+    e.preventDefault()
+    dragIndex.value = i
+    dragPointerId = e.pointerId
+    dragLastY = e.clientY
+    try {
+        ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    } catch {
+        // 指针捕获不可用时仍可由冒泡事件继续拖动
+    }
+    dragPreviousCursor = document.body.style.cursor
+    dragPreviousUserSelect = document.body.style.userSelect
+    document.body.style.cursor = "grabbing"
+    document.body.style.userSelect = "none"
+    stopDragAutoScroll()
+    dragScrollFrame = requestAnimationFrame(stepDragAutoScroll)
+}
+
+function onDragPointerMove(e: PointerEvent) {
+    if (dragIndex.value === null || e.pointerId !== dragPointerId) return
+    dragLastY = e.clientY
+    setDragTarget(e.clientY)
+}
+
+function finishDrag(e?: PointerEvent) {
+    if (dragIndex.value === null) return
+    if (e && e.pointerId !== dragPointerId) return
+    const finalIndex = dragIndex.value
+    if (e) {
+        try {
+            ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+        } catch {
+            // 忽略指针捕获释放失败
+        }
+    }
+    stopDragAutoScroll()
+    dragIndex.value = null
+    dragPointerId = null
+    document.body.style.cursor = dragPreviousCursor
+    document.body.style.userSelect = dragPreviousUserSelect
+    void nextTick(() => {
+        queueRows()[finalIndex]?.querySelector<HTMLElement>(".grip")?.focus({ preventScroll: true })
+    })
+}
+
+async function onDragKeydown(e: KeyboardEvent, i: number) {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return
+    const target = i + (e.key === "ArrowUp" ? -1 : 1)
+    if (target < 0 || target >= player.queue.length) return
+    e.preventDefault()
+    moveQueueItem(i, target)
+    await nextTick()
+    queueRows()[target]?.querySelector<HTMLElement>(".grip")?.focus({ preventScroll: true })
+}
+
+onBeforeUnmount(() => {
+    stopDragAutoScroll()
+    document.body.style.cursor = dragPreviousCursor
+    document.body.style.userSelect = dragPreviousUserSelect
+})
+
 function close() {
     emit("update:open", false)
 }
@@ -96,6 +195,7 @@ async function removeAt(index: number) {
                 <div
                     ref="panelEl"
                     class="queue-panel"
+                    :class="dragIndex !== null && 'queue-panel--dragging'"
                     role="dialog"
                     aria-modal="true"
                     aria-label="播放队列"
@@ -139,15 +239,23 @@ async function removeAt(index: number) {
                             :class="[
                                 'queue-item',
                                 i === player.queueIndex && 'queue-item--active',
-                                dragOver === i && dragFrom !== i && 'queue-item--drag',
+                                dragIndex === i && 'queue-item--dragging',
                             ]"
-                            draggable="true"
-                            @dragstart="onDragStart(i)"
-                            @dragover="onDragOver($event, i)"
-                            @drop="onDrop(i)"
-                            @dragend="onDragEnd"
                         >
-                            <GripVertical :size="14" class="grip" aria-hidden="true" />
+                            <button
+                                type="button"
+                                class="grip"
+                                :aria-label="`调整《${song.name}》的播放顺序，按上下方向键移动`"
+                                title="拖动调整顺序"
+                                @pointerdown="onDragPointerDown($event, i)"
+                                @pointermove="onDragPointerMove"
+                                @pointerup="finishDrag"
+                                @pointercancel="finishDrag"
+                                @keydown="onDragKeydown($event, i)"
+                                @click.prevent
+                            >
+                                <GripVertical :size="14" aria-hidden="true" />
+                            </button>
                             <button
                                 type="button"
                                 class="queue-play"
@@ -289,13 +397,30 @@ async function removeAt(index: number) {
 .queue-item--active .name {
     color: var(--accent);
 }
-.queue-item--drag {
-    box-shadow: inset 0 2px 0 var(--accent);
+.queue-panel--dragging {
+    user-select: none;
+}
+.queue-item--dragging {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent);
 }
 .grip {
-    color: var(--fg-2);
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 36px;
     flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    color: var(--fg-2);
     cursor: grab;
+    touch-action: none;
+}
+.grip:hover {
+    background: var(--surface-hover);
+    color: var(--fg);
+}
+.grip:focus-visible {
+    outline-offset: -2px;
 }
 .queue-play {
     display: flex;
