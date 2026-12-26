@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.2.0](https://github.com/loaf-network/flozen/compare/v2.1.0...v2.2.0) (2026-12-26)
+
+### Features
+
+* 本地音乐库、歌词清晰开关与聚焦歌词样式调整 ([92b365b](https://github.com/loaf-network/flozen/commit/92b365b8085c37ecd195daad53e0cd094ddca3d0))
+* 播放器上一首历史、单曲循环优化与失败恢复 ([1bf4eeb](https://github.com/loaf-network/flozen/commit/1bf4eeb819f9025a838d8c8706fb84f9448c7cde))
+* 单实例、托盘动态状态与任务栏歌词外观自定义 ([28a807a](https://github.com/loaf-network/flozen/commit/28a807a22a0f00ef53239d991f827085003d52ec))
+* 歌词逐字显示、手动匹配、显示偏好与磁盘缓存 ([b813fda](https://github.com/loaf-network/flozen/commit/b813fda28f8e24a3108708f644c3b0c5f76bceb5))
+* 歌单新建删除与移除曲目，搜索页增加最近搜索 ([15bd8f4](https://github.com/loaf-network/flozen/commit/15bd8f4d830bc0127956dc1d5c8dfba79e179992))
+* 合并随机与循环为单一播放模式按钮 ([7bce733](https://github.com/loaf-network/flozen/commit/7bce733fd93083758b525ce5d102372ac2951fa1))
+* 加入歌单改为双列卡片并补充多平台同曲映射铺垫 ([3c0bf49](https://github.com/loaf-network/flozen/commit/3c0bf4923503e49b0857d516b8eef13c41ef0f72))
+* 均衡器与音效预设、音频输出设备选择、交叉淡入淡出 ([b1e9945](https://github.com/loaf-network/flozen/commit/b1e9945318eae0f3c7913710149419f17fd7fec6))
+* 任务栏歌词位置与样式深度自定义 ([190f3e8](https://github.com/loaf-network/flozen/commit/190f3e8601242f4a802cd826cd0a0d6af2500273))
+* 收紧 CSP、自定义 JS 信任确认与请求层超时重试 ([8fb11a5](https://github.com/loaf-network/flozen/commit/8fb11a53f3b84fef4c7e13d985032e995fed303d))
+* 搜索胶囊与快速导航命令面板 ([b8ab96a](https://github.com/loaf-network/flozen/commit/b8ab96a4aa28e582fb3e70f62cd36db58c3aef02))
+* 统一封面与曲目键、扩展 Provider 可选能力并加入本地逻辑歌单与统一收藏 ([c6764f3](https://github.com/loaf-network/flozen/commit/c6764f3dd150ebff240ce1d5cf80bf8032293e49))
+* 系统托盘与开机自启，歌词偏移校准及缓存 ([e5a2e40](https://github.com/loaf-network/flozen/commit/e5a2e4077a1c13b34aed0550b1d78f3d6cee51cc))
+* 新增听歌时长统计与侧边栏今日听歌时间 ([d6063c0](https://github.com/loaf-network/flozen/commit/d6063c0641d702bd8b7f26fa5cdb79db702ab8ba))
+* 优化设置子页面切换过渡动画 ([cbeacf5](https://github.com/loaf-network/flozen/commit/cbeacf5d168f3ea3eebf459ecbbc69ede17315b3))
+* 支持 Windows 11 任务栏歌词悬浮层 ([42ab256](https://github.com/loaf-network/flozen/commit/42ab256d5bef89df764abb80f7c6f86d885ff2c3))
+
+### Bug Fixes
+
+* 播放页封面随窗口高度连续缩放 ([3299827](https://github.com/loaf-network/flozen/commit/329982708955e8f9cb028e3ce67677fc54da0425))
+* 歌单缓存失效与账号切换清理 ([9e09096](https://github.com/loaf-network/flozen/commit/9e090964f6a5db59f1cfaac582e6a785d554353f))
+* 恢复听歌时长统计并保留完整听歌次数 ([560ccac](https://github.com/loaf-network/flozen/commit/560ccac6fe1671c00684dbba7dfab18981310a91))
+* 设置入口改为今日听歌右侧小按钮 ([59dd478](https://github.com/loaf-network/flozen/commit/59dd47865f727e04d71f51417e063063e84b60e2))
+* 听歌统计按钮激活态与歌曲播放次数排行 ([a942394](https://github.com/loaf-network/flozen/commit/a942394ea562f79ed24f4cfaa07b6505de497772))
+* 听歌统计入口改为账号旁小按钮 ([8b49dbd](https://github.com/loaf-network/flozen/commit/8b49dbd434fe6ed568d7409492b0191e71688b03))
+* 修复分段控件、任务栏歌词层级、SMTC 名称、歌单弹窗间距与命令面板编排 ([bb98a4a](https://github.com/loaf-network/flozen/commit/bb98a4a542cae0dfe8ab343e6f021508d6dfacc9))
+* 重写播放列表拖拽排序 ([64d55fd](https://github.com/loaf-network/flozen/commit/64d55fd56b2130b5f90d9df7d7ae3b88fea885bb))
+* 左下角听歌统计改纯图标按钮并恢复账号信息 ([c393010](https://github.com/loaf-network/flozen/commit/c393010239d511739e726600885222d95ffd25f3))
+
 ## [2.1.0](https://github.com/loaf-network/flozen/compare/v2.0.0...v2.1.0) (2026-12-12)
 
 ### Features
