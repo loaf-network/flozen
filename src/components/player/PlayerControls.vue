@@ -18,6 +18,8 @@ import {
     Crown,
     Check,
     Captions,
+    Eye,
+    EyeOff,
     Minus,
     Plus,
     RotateCcw,
@@ -267,6 +269,10 @@ function onToggleClearBlur(value: boolean) {
     void setLyricPrefs({ clearBlur: value }).catch(() => toast.error("保存歌词模糊设置失败。"))
 }
 
+function toggleClearBlur() {
+    onToggleClearBlur(!lyricPrefs.clearBlur)
+}
+
 watch(lyricSheetOpen, (open) => {
     if (!open) return
     customLyrics.value = hasCustomLyrics()
@@ -415,6 +421,19 @@ watch(
                         @click="queueOpen = !queueOpen"
                     >
                         <ListMusic :size="17" />
+                    </AppIconButton>
+                </AppTooltip>
+
+                <AppTooltip :content="lyricPrefs.clearBlur ? '恢复歌词模糊' : '取消歌词模糊'">
+                    <AppIconButton
+                        :label="lyricPrefs.clearBlur ? '恢复歌词模糊' : '取消歌词模糊'"
+                        :disabled="!player.currentSong || !player.lyrics.length"
+                        :active="lyricPrefs.clearBlur"
+                        class="media-button"
+                        @click="toggleClearBlur"
+                    >
+                        <Eye v-if="lyricPrefs.clearBlur" :size="17" />
+                        <EyeOff v-else :size="17" />
                     </AppIconButton>
                 </AppTooltip>
             </div>

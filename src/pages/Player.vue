@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { Eye, EyeOff, Music } from "@lucide/vue"
-import { toast } from "vue-sonner"
+import { Music } from "@lucide/vue"
 import { player, seek, seekRelative, toggle } from "@/lib/player"
 import { coverUrl, trackCover } from "@/lib/covers"
 import { loadConfig } from "@/lib/store"
-import { loadLyricPrefs, lyricPrefs, setLyricPrefs } from "@/lib/lyricPrefs"
-import AppIconButton from "@/components/kit/AppIconButton.vue"
-import AppTooltip from "@/components/kit/AppTooltip.vue"
+import { loadLyricPrefs, lyricPrefs } from "@/lib/lyricPrefs"
 import PlayerControls from "@/components/player/PlayerControls.vue"
 import { useVisualMotion } from "@/components/player/visualMotion"
 
@@ -130,12 +127,6 @@ function onClickLine(time: number) {
     if (currentIdx.value === previous) autoScroll()
 }
 
-function toggleLyricsBlur() {
-    void setLyricPrefs({ clearBlur: !lyricPrefs.clearBlur }).catch(() =>
-        toast.error("保存歌词模糊设置失败，请稍后重试。"),
-    )
-}
-
 // ── 取色：四象限采样用于液体流动色团 ──
 function extractColors(url: string) {
     const img = new Image()
@@ -244,23 +235,6 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
 
         <!-- 右列 -->
         <section class="right" aria-label="歌词">
-            <div v-if="allLines.length" class="lyrics-tools">
-                <AppTooltip
-                    :content="lyricPrefs.clearBlur ? '恢复歌词模糊' : '取消歌词模糊'"
-                    side="left"
-                >
-                    <AppIconButton
-                        :label="lyricPrefs.clearBlur ? '恢复歌词模糊' : '取消歌词模糊'"
-                        :active="lyricPrefs.clearBlur"
-                        size="md"
-                        class="lyrics-tool-btn"
-                        @click="toggleLyricsBlur"
-                    >
-                        <Eye v-if="lyricPrefs.clearBlur" :size="16" />
-                        <EyeOff v-else :size="16" />
-                    </AppIconButton>
-                </AppTooltip>
-            </div>
             <div v-if="!allLines.length" class="empty">
                 {{ player.loading ? "正在获取歌词…" : "暂无歌词" }}
             </div>
@@ -545,34 +519,6 @@ const album = computed(() => player.currentSong?.al?.name ?? "")
     grid-column: 2;
     min-width: 0;
     overflow: hidden;
-}
-.lyrics-tools {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-.lyrics-tool-btn {
-    border: 1px solid var(--media-hover);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--media-bg) 32%, transparent);
-    color: var(--media-fg-2);
-    transition:
-        background-color var(--dur-1) var(--ease-out),
-        border-color var(--dur-1) var(--ease-out),
-        color var(--dur-1) var(--ease-out);
-}
-.lyrics-tool-btn:hover:not(:disabled),
-.lyrics-tool-btn[aria-pressed="true"] {
-    border-color: var(--media-fg-2);
-    background: var(--media-hover);
-    color: var(--media-fg);
-}
-.lyrics-tool-btn:focus-visible {
-    outline-color: var(--media-fg);
 }
 .lyrics {
     position: relative;

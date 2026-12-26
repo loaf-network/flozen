@@ -348,3 +348,8 @@ src-tauri/
 - **聚焦歌词不放大**：`Player.vue` 移除 `.l--active` 的字号/行高/字距/padding 放大与 `font-size` 过渡；当前行只加粗、去模糊、提亮，过渡改为 `filter 0.42s`/`color 0.26s`，并同步更新 `prompts/USER_INTERFACE.md`。
 - **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`、`cargo check`（Windows SDK x64 `rc.exe` + 隔离 target）、`localTags` Node 合成用例（MP3/FLAC/M4A/WAV/文本编码）通过；浏览器预览实测本地文件导入、封面/歌词/时长解析、编辑与播放歌词显示（见下条已知注意）。
 - **已知注意**：本地音乐仅 Tauri 下持久化并在重启后可播放；浏览器预览导入仅当前会话有效。不会修改磁盘音频标签，元数据编辑作为本地库覆盖保存；若音频被移动/删除，播放时会提示本地文件不可用并需重新导入。
+
+### 2026-12-26 歌词模糊按钮移至播放控制栏
+
+- `PlayerControls.vue` 工具行右侧新增歌词模糊切换按钮（Eye/EyeOff），与歌词偏移、加入歌单、播放队列同组；`Player.vue` 删除歌词区右上角原按钮及相关样式。
+- 校验：`npm run lint`、`npx vue-tsc --noEmit` 通过。
