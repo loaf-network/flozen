@@ -405,3 +405,7 @@ src-tauri/
 ### 2026-12-27 左下角听歌统计改纯图标按钮
 
 - 文字胶囊太长把 `account-text` 挤没，用户要求「账号信息补回来」：`AppSidebar.vue` 的听歌统计改为 `AppIconButton`（size=sm，Headphones 15，`label`/tooltip 仍是「今日听歌 X，完整听歌 X 次，打开听歌统计」，`:active="onListeningStats"`，`:aria-current`），删除 `AppButton` 引用与 `.listening-pill` 样式。账号昵称/副标题恢复显示。
+
+### 2026-12-27 发布 v2.2.0
+
+- `npx release-it 2.2.0 --ci` 完成发布：`package.json`/`package-lock.json`/`Cargo.toml`/`Cargo.lock` 与 `CHANGELOG.md` 更新为 2.2.0，提交 `0edcb97 release: v2.2.0` 并推送 annotated tag `v2.2.0`；Desktop build and release workflow 已触发（run 51980971646）。
