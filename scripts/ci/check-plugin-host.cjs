@@ -115,7 +115,7 @@ test(`plugin-host install and stdio: ${host}`, { timeout: 20_000 }, async (t) =>
     const address = server.address()
     assert.ok(address && typeof address === "object")
 
-    const cwd = mkdtempSync(join(tmpdir(), "flozen-ci-ncm-"))
+    const cwd = mkdtempSync(join(tmpdir(), "flozen-ci-plugin-host-"))
     const env = {
         TMPDIR: cwd,
         TMP: cwd,

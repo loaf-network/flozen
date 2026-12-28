@@ -105,9 +105,9 @@ impl PluginPaths {
     fn resolve(app: &App) -> Option<Self> {
         let exe = tauri::utils::platform::current_exe().ok()?;
         let node = exe.parent()?.join(if cfg!(windows) {
-            "ncm-node.exe"
+            "plugin-runtime.exe"
         } else {
-            "ncm-node"
+            "plugin-runtime"
         });
         let script = app
             .path()

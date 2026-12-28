@@ -51,7 +51,7 @@ verify_payload() (
       # bundling; verify the generated runtime and sidecar that the Windows
       # installer consumes directly.
       host="src-tauri/plugin-host-runtime/plugin-host.cjs"
-      node="src-tauri/binaries/ncm-node-$target.exe"
+      node="src-tauri/binaries/plugin-runtime-$target.exe"
       [[ -f "$host" && -f "$node" ]] || fail "Missing Windows plugin-host runtime or sidecar"
       check_worker "$node" "$host" x64
       ;;
@@ -63,7 +63,7 @@ verify_payload() (
       hdiutil attach -readonly -nobrowse -mountpoint "$scratch" "$profile/bundle/${bundles[0]}" >&2
       trap 'hdiutil detach "$scratch" >&2 && rmdir -- "$scratch"' EXIT
       app="$scratch/$product.app/Contents"
-      check_worker "$app/MacOS/ncm-node" "$app/Resources/plugin-host/plugin-host.cjs" "$arch"
+      check_worker "$app/MacOS/plugin-runtime" "$app/Resources/plugin-host/plugin-host.cjs" "$arch"
       ;;
     x86_64-unknown-linux-gnu)
       scratch=$(mktemp -d)
@@ -71,13 +71,13 @@ verify_payload() (
 
       dpkg-deb --extract "$profile/bundle/${bundles[0]}" "$scratch/deb"
       usr="$scratch/deb/usr"
-      check_worker "$usr/bin/ncm-node" "$usr/lib/$product/plugin-host/plugin-host.cjs" x64
+      check_worker "$usr/bin/plugin-runtime" "$usr/lib/$product/plugin-host/plugin-host.cjs" x64
 
       # Extract without FUSE, or starting the GUI/AppRun.
       appimage="$PWD/$profile/bundle/${bundles[1]}"
       (cd -- "$scratch" && "$appimage" --appimage-extract >/dev/null)
       usr="$scratch/squashfs-root/usr"
-      check_worker "$usr/bin/ncm-node" "$usr/lib/$product/plugin-host/plugin-host.cjs" x64
+      check_worker "$usr/bin/plugin-runtime" "$usr/lib/$product/plugin-host/plugin-host.cjs" x64
       ;;
   esac
 )

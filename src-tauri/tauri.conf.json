@@ -43,7 +43,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "externalBin": ["binaries/ncm-node"],
+    "externalBin": ["binaries/plugin-runtime"],
     "resources": {
       "plugin-host-runtime/": "plugin-host/"
     },

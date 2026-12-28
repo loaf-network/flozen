@@ -42,7 +42,7 @@ const tauriDir = path.resolve(__dirname, "../../src-tauri")
 const sourceDir = path.join(tauriDir, "plugin-host")
 const runtimeDir = path.join(tauriDir, "plugin-host-runtime")
 const binariesDir = path.join(tauriDir, "binaries")
-const cacheDir = path.join(binariesDir, ".ncm-cache")
+const cacheDir = path.join(binariesDir, ".plugin-runtime-cache")
 
 function run(command, args, cwd) {
     const result = spawnSync(command, args, { cwd, stdio: "inherit" })
@@ -106,7 +106,7 @@ function readReceipt(file) {
 async function prepareNode(target, release, temp) {
     const [archiveSuffix, archiveSha256] = release
     const windows = archiveSuffix.endsWith(".zip")
-    const output = path.join(binariesDir, `ncm-node-${target}${windows ? ".exe" : ""}`)
+    const output = path.join(binariesDir, `plugin-runtime-${target}${windows ? ".exe" : ""}`)
     const license = path.join(cacheDir, `${target}.LICENSE`)
     const receiptPath = path.join(cacheDir, `${target}.json`)
     const receipt = readReceipt(receiptPath)
@@ -217,7 +217,7 @@ async function main() {
         throw new Error(`No pinned Node runtime for Rust target ${target}`)
     const files = sourceFiles()
     fs.mkdirSync(cacheDir, { recursive: true })
-    const temp = fs.mkdtempSync(path.join(binariesDir, ".ncm-prepare-"))
+    const temp = fs.mkdtempSync(path.join(binariesDir, ".plugin-runtime-prepare-"))
     try {
         const license = await prepareNode(target, releases[target], temp)
         installWorker(files, license, temp)

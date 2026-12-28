@@ -302,7 +302,7 @@ src-tauri/
 - **歌词 offset/缓存**：`lyrics.ts` 解析 `[offset:ms]`（正值提前）；`PlayerControls.vue` 新增歌词偏移面板，按歌曲记忆 `lyricOffsets`（±15s，正数延后），`player.ts` 通过 `player.lyricOffset` 计算行索引且点击歌词行补偿偏移；`lyricsCache.ts` 内存 LRU 120 首，`preloadNext`/`loadAndPlay` 复用缓存，歌词请求失败不阻断播放。
 - **Windows 11 任务栏歌词**：新增独立页面 `lyrics.html` + `src/taskbar-lyrics/`（透明悬浮窗 `taskbar-lyrics`），`taskbar_lyrics.rs` 通过 Win32 查找 `Shell_TrayWnd` / `TrayNotifyWnd` 定位到托盘左侧（可选左/中/右、宽 320/420/520），鼠标穿透、不抢焦点、置顶不激活，读取 `SystemUsesLightTheme` 适配颜色；`src/lib/taskbarLyrics.ts` 监听播放器与歌词变化推送状态；设置页 `/app/settings/taskbar-lyrics` 与 Settings/CommandPalette 入口。**当前仅 Windows 支持**，其他平台显示不支持。
 - **校验**：`npm run lint`、`npx vue-tsc --noEmit`、`npm run build`（含 `dist/lyrics.html`）、`cargo check --target-dir src-tauri/target/check-cargo`（需设置 `RC` 指向 Windows SDK rc.exe）通过；tauri dev 成功重建，运行中可见隐藏的 `taskbar-lyrics` 窗口与托盘图标。
-- **已知注意**：tauri dev 运行时旧 `target/debug` 下 `ncm-node.exe` 被占用，`cargo check` 请使用独立 `--target-dir`；Windows 任务栏歌词只支持主任务栏水平方向，自动隐藏任务栏时自动隐藏浮层；其他平台暂未实现。
+- **已知注意**：tauri dev 运行时旧 `target/debug` 下 `ncm-node.exe`（现已更名 `plugin-runtime.exe`）被占用，`cargo check` 请使用独立 `--target-dir`；Windows 任务栏歌词只支持主任务栏水平方向，自动隐藏任务栏时自动隐藏浮层；其他平台暂未实现。
 
 ### 2026-12-26 五项界面与功能问题修复
 
@@ -409,3 +409,18 @@ src-tauri/
 ### 2026-12-27 发布 v2.2.0
 
 - `npx release-it 2.2.0 --ci` 完成发布：`package.json`/`package-lock.json`/`Cargo.toml`/`Cargo.lock` 与 `CHANGELOG.md` 更新为 2.2.0，提交 `0edcb97 release: v2.2.0` 并推送 annotated tag `v2.2.0`；Desktop build and release workflow 已触发（run 51980971646）。
+
+### 2026-12-28 内置 Node 二进制更名 plugin-host-node
+
+- 内置 Node 侧车由 `ncm-node` 更名为 `plugin-host-node`：同步更新 `scripts/plugin-host/prepare.cjs`（输出 `plugin-host-node-<target>[.exe]`，缓存/临时目录改为 `.plugin-host-cache`/`.plugin-host-prepare-`）、`src-tauri/tauri.conf.json` 的 `externalBin`、`src-tauri/src/plugin_runtime.rs` 的运行时查找名、`scripts/ci/desktop-bundles.sh` 的包内校验路径、`scripts/ci/check-plugin-host.cjs` 临时目录前缀与 `src-tauri/.gitignore` 忽略规则。
+- 已删除旧 `src-tauri/binaries/ncm-node-*` 与 `.ncm-cache`，运行 `npm run prepare:plugin-host` 重新生成 `plugin-host-node-x86_64-pc-windows-msvc.exe`；`npm run lint` 通过。
+
+### 2026-12-28 内置 Node 二进制再更名 flozen-node
+
+- 用户认为 `plugin-host-node` 不好，内置 Node 侧车再更名为 `flozen-node`：`scripts/plugin-host/prepare.cjs`（输出 `flozen-node-<target>[.exe]`，缓存/临时目录 `.flozen-node-cache`/`.flozen-node-prepare-`）、`src-tauri/tauri.conf.json` 的 `externalBin`、`src-tauri/src/plugin_runtime.rs` 的运行时查找名、`scripts/ci/desktop-bundles.sh` 的包内校验路径、`src-tauri/.gitignore` 忽略规则同步更新。
+- 已删除 `plugin-host-node` 旧产物并重新运行 `npm run prepare:plugin-host` 生成 `flozen-node-x86_64-pc-windows-msvc.exe`；`npm run lint` 通过。
+
+### 2026-12-28 内置 Node 二进制按用户指定更名 plugin-runtime
+
+- 用户指定用 `plugin-runtime`：内置 Node 侧车再更名为 `plugin-runtime`。`scripts/plugin-host/prepare.cjs`（输出 `plugin-runtime-<target>[.exe]`，缓存/临时目录 `.plugin-runtime-cache`/`.plugin-runtime-prepare-`）、`src-tauri/tauri.conf.json` 的 `externalBin`、`src-tauri/src/plugin_runtime.rs` 的运行时查找名、`scripts/ci/desktop-bundles.sh` 的包内校验路径、`src-tauri/.gitignore` 忽略规则同步更新。
+- 已删除 `flozen-node` 旧产物并重新运行 `npm run prepare:plugin-host` 生成 `plugin-runtime-x86_64-pc-windows-msvc.exe`；`npm run lint` 通过。
