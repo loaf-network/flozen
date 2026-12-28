@@ -44,6 +44,7 @@ const glass = ref(true)
 const motion = ref(true)
 const density = ref<Density>("comfortable")
 const fluidBg = ref(true)
+const dockFluidBg = ref(true)
 
 const gpus = ref<GpuInfo[]>([])
 const useDiscrete = ref(false)
@@ -207,6 +208,11 @@ function onToggleFluid(value: boolean) {
     saveConfig("fluidBg", value).catch(() => toast.error("背景设置保存失败。"))
 }
 
+function onToggleDockFluid(value: boolean) {
+    dockFluidBg.value = value
+    saveConfig("dockFluidBg", value).catch(() => toast.error("播放坞背景设置保存失败。"))
+}
+
 async function onToggleDiscrete(value: boolean) {
     if (value && !discreteGpu.value) {
         useDiscrete.value = false
@@ -251,6 +257,7 @@ async function load() {
         density.value = appearance.density
         themeMode.value = config.theme
         fluidBg.value = config.fluidBg
+        dockFluidBg.value = config.dockFluidBg
         cssDraft.value = appearance.customCss
         savedCss.value = appearance.customCss
         jsDraft.value = appearance.customJs
@@ -327,7 +334,7 @@ onBeforeUnmount(() => {
             <SettingsGroup label="材质" loading :rows="1" />
             <SettingsGroup label="动效" loading :rows="1" />
             <SettingsGroup label="密度" loading :rows="1" />
-            <SettingsGroup label="播放" loading :rows="1" />
+            <SettingsGroup label="播放" loading :rows="2" />
             <SettingsGroup label="渲染" loading :rows="1" />
             <section class="section">
                 <h2 class="t-subhead mb-2 text-muted-foreground">自定义样式</h2>
@@ -424,6 +431,16 @@ onBeforeUnmount(() => {
                         :model-value="fluidBg"
                         label="液体流动背景"
                         @update:model-value="onToggleFluid"
+                    />
+                </SettingsRow>
+                <SettingsRow
+                    title="播放坞液体背景"
+                    description="在底部播放坞同步显示随封面取色的液态流动背景；关闭可降低显卡占用"
+                >
+                    <AppSwitch
+                        :model-value="dockFluidBg"
+                        label="播放坞液体背景"
+                        @update:model-value="onToggleDockFluid"
                     />
                 </SettingsRow>
             </SettingsGroup>

@@ -47,6 +47,7 @@ const DEFAULTS = {
     defaultProviderId: "",
     realIP: "",
     fluidBg: true,
+    dockFluidBg: true,
     closeToTray: true,
     searchHistory: [] as string[],
     lyricOffsets: {} as Record<string, number>,
@@ -178,7 +179,25 @@ export function saveConfig<K extends Exclude<keyof Config, "ncmCookie" | "ncmPro
         await s.set(key, value)
         await s.save()
         current[key] = value
+        for (const listener of configListeners) listener(key, value)
     })
+}
+
+type ConfigListener = (key: keyof Config, value: Config[keyof Config]) => void
+const configListeners = new Set<ConfigListener>()
+
+/** 订阅配置项变更（saveConfig 生效后触发），返回取消订阅函数。 */
+export function onConfigChange<K extends keyof Config>(
+    key: K,
+    callback: (value: Config[K]) => void,
+): () => void {
+    const listener: ConfigListener = (changedKey, value) => {
+        if (changedKey === key) callback(value as Config[K])
+    }
+    configListeners.add(listener)
+    return () => {
+        configListeners.delete(listener)
+    }
 }
 
 // 资料与凭据成对发布；后台校验不得覆盖已切换或退出的会话。

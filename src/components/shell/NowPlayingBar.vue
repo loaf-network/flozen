@@ -19,8 +19,10 @@ import {
 import AppCover from "@/components/kit/AppCover.vue"
 import AppEqualizer from "@/components/kit/AppEqualizer.vue"
 import AppIconButton from "@/components/kit/AppIconButton.vue"
+import FluidBackground from "@/components/player/FluidBackground.vue"
 import PlayQueuePanel from "@/components/player/PlayQueuePanel.vue"
 import PlayerSlider from "@/components/player/PlayerSlider.vue"
+import { useVisualMotion } from "@/components/player/visualMotion"
 import { isTrackLiked, toggleTrackLike } from "@/lib/libraryActions"
 import { coverUrl, trackCover } from "@/lib/covers"
 import { trackKey } from "@/lib/providers"
@@ -36,19 +38,35 @@ import {
     setVolume,
     toggle,
 } from "@/lib/player"
+import { loadConfig, onConfigChange } from "@/lib/store"
 import { toast } from "vue-sonner"
 
 const router = useRouter()
 
 const queueOpen = ref(false)
 const preview = ref<number | null>(null)
+const motion = useVisualMotion()
+const dockFluidBg = ref(false)
+const dockFluidVisible = computed(() => dockFluidBg.value && motion.value)
+let stopDockFluidConfig: (() => void) | undefined
 
 /** 命令面板的「打开播放队列」通过全局事件唤出队列面板 */
 function onOpenQueue() {
     queueOpen.value = true
 }
-onMounted(() => window.addEventListener("flozen:open-queue", onOpenQueue))
-onBeforeUnmount(() => window.removeEventListener("flozen:open-queue", onOpenQueue))
+onMounted(() => {
+    window.addEventListener("flozen:open-queue", onOpenQueue)
+    void loadConfig()
+        .then((cfg) => (dockFluidBg.value = cfg.dockFluidBg))
+        .catch(() => (dockFluidBg.value = true))
+    stopDockFluidConfig = onConfigChange("dockFluidBg", (value) => {
+        dockFluidBg.value = value
+    })
+})
+onBeforeUnmount(() => {
+    window.removeEventListener("flozen:open-queue", onOpenQueue)
+    stopDockFluidConfig?.()
+})
 
 const song = computed(() => player.currentSong)
 const cover = computed(() => trackCover(song.value, 120))
@@ -216,6 +234,9 @@ function onVolumeWheel(e: WheelEvent) {
         :style="{ '--dock-tint': dockTint || undefined }"
         aria-label="正在播放"
     >
+        <div v-if="dockFluidVisible" class="dock-fluid-clip" aria-hidden="true">
+            <FluidBackground variant="dock" />
+        </div>
         <div class="now-playing-inner">
             <button
                 type="button"
@@ -348,6 +369,7 @@ function onVolumeWheel(e: WheelEvent) {
     --dock-bg: color-mix(in oklab, var(--dock-tint, oklch(0.62 0.04 60)) 10%, oklch(1 0 0 / 0.88));
     --dock-edge: oklch(0.2 0.01 60 / 0.08);
     --dock-sheen: oklch(1 0 0 / 0.36);
+    --dock-fluid-opacity: 0.42;
     --dock-shadow:
         0 18px 40px -22px oklch(0.25 0.03 60 / 0.24), 0 6px 16px -8px oklch(0.25 0.03 60 / 0.14),
         0 1px 2px oklch(0.25 0.03 60 / 0.08);
@@ -381,6 +403,7 @@ function onVolumeWheel(e: WheelEvent) {
     );
     --dock-edge: oklch(1 0 0 / 0.1);
     --dock-sheen: oklch(1 0 0 / 0.1);
+    --dock-fluid-opacity: 0.55;
     --dock-shadow:
         0 24px 48px -20px oklch(0 0 0 / 0.55), 0 8px 18px -8px oklch(0 0 0 / 0.35),
         0 1px 2px oklch(0 0 0 / 0.2);
@@ -396,6 +419,15 @@ function onVolumeWheel(e: WheelEvent) {
         inset 0 0 0 1px var(--dock-edge),
         inset 0 1px 0 var(--dock-sheen);
     content: "";
+    pointer-events: none;
+}
+
+.dock-fluid-clip {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    border-radius: inherit;
     pointer-events: none;
 }
 

@@ -25,7 +25,7 @@
 - 编写组件前检查 `src/components/kit/` 是否已有可复用组件。仅单页面使用的组件放在 `src/components/<page>/` 下。
 - 中文字体：系统字体栈 `-apple-system, "SF Pro Text", "Segoe UI Variable Text", "MiSans", "PingFang SC", "Microsoft YaHei UI"`，不引入远程字体。
 - 不使用 `tracking-tight/tighter`（对中文无效），统一使用 `tracking-normal`。
-- **保护播放器原有体验**：不要改 `src/pages/Player.vue` 的流体背景（`.fluid`/`.blob`/`@keyframes` 及其参数）；未经用户明确要求，不改 Apple Music 式聚焦歌词的布局、样式和动效（见 `prompts/USER_INTERFACE.md`）。
+- **保护播放器原有体验**：不要改 `src/components/player/FluidBackground.vue` 的流体背景（`.fluid`/`.blob`/`@keyframes` 及其参数，播放页与播放坞共用）；未经用户明确要求，不改 Apple Music 式聚焦歌词的布局、样式和动效（见 `prompts/USER_INTERFACE.md`）。
 - 每次修改代码后必须 `npm run lint`；用户未要求时不做 review，仅确保无编译错误。
 
 ## 经验积累
@@ -121,7 +121,7 @@ src/
 │   ├── Splash.vue               # 启动页（检查引导状态）
 │   ├── Landing.vue              # 首次引导欢迎页（无账号登录）
 │   ├── Home.vue                 # 首页（Banner + 听歌历史 + 发现内容）
-│   ├── Player.vue               # 全屏播放页（流体背景，受保护）
+│   ├── Player.vue               # 全屏播放页（流体背景见 components/player/FluidBackground.vue，受保护）
 │   ├── Search.vue               # 搜索（建议/热搜/网格列表/无限滚动）
 │   ├── Settings.vue             # 设置入口
 │   ├── PlaylistDetail.vue       # 歌单列表 + 详情
@@ -184,7 +184,7 @@ src-tauri/
 
 ### Store 字段
 
-- 基础：`onboarded`, `theme`, `ncmCookie`, `ncmProfile` (UserProfile，兼容投影), `defaultProviderId`, `realIP`, `fluidBg`
+- 基础：`onboarded`, `theme`, `ncmCookie`, `ncmProfile` (UserProfile，兼容投影), `defaultProviderId`, `realIP`, `fluidBg`, `dockFluidBg`
 - 账号：插件账号独立保存在 `flozen-plugin-accounts.json` 的 `accounts` 键；`ncmSession` 只读投影 `netease` 账号，旧 `flozen-config.json` 的账号首次读取时迁移。
 - 外观：`accent`（AccentId）、`glass`、`motion`、`density`（comfortable/compact）、`sidebarCollapsed`、`customCss`、`customJs`
 - `theme` 的**唯一权威源是 Tauri Store**；`localStorage["flozen-theme"]` 与 `flozen-appearance` 仅作首帧同步缓存，读写统一走 `store.ts`。
@@ -424,3 +424,10 @@ src-tauri/
 
 - 用户指定用 `plugin-runtime`：内置 Node 侧车再更名为 `plugin-runtime`。`scripts/plugin-host/prepare.cjs`（输出 `plugin-runtime-<target>[.exe]`，缓存/临时目录 `.plugin-runtime-cache`/`.plugin-runtime-prepare-`）、`src-tauri/tauri.conf.json` 的 `externalBin`、`src-tauri/src/plugin_runtime.rs` 的运行时查找名、`scripts/ci/desktop-bundles.sh` 的包内校验路径、`src-tauri/.gitignore` 忽略规则同步更新。
 - 已删除 `flozen-node` 旧产物并重新运行 `npm run prepare:plugin-host` 生成 `plugin-runtime-x86_64-pc-windows-msvc.exe`；`npm run lint` 通过。
+
+### 2026-12-28 播放页流体背景共享到播放坞
+
+- 用户要求把播放页的液态背景同步到播放坞，并加单独开关。新建 `src/components/player/FluidBackground.vue`：从 `src/pages/Player.vue` 原样迁出 `blobColors` 初始配色、8×8 四象限 `extractColors`（alphas `[0.65,0.55,0.6,0.5]`，亮度归一化 `k=165/max(r,g,b,1)`）和全部 `.fluid`/`.blob`/`@keyframes` CSS；`variant?: "page" | "dock"`（默认 page）。dock 覆盖 `.fluid--dock { inset:-60% -5%; filter:blur(28px) saturate(1.5); opacity:var(--dock-fluid-opacity,.42); pointer-events:none }` 与 `.fluid--dock .blob { mix-blend-mode:normal }`。`Player.vue` 以 `<FluidBackground v-if="fluidVisible" />` 替换原 DOM/CSS，播放页观感不变。
+- `NowPlayingBar.vue` 在 footer 内 `.now-playing-inner` 前加 `.dock-fluid-clip` → `<FluidBackground variant="dock" />`；`useVisualMotion` + `dockFluidBg` 计算 `dockFluidVisible`，`loadConfig().then(cfg => dockFluidBg = cfg.dockFluidBg).catch(() => true)`，并用新增的 `onConfigChange("dockFluidBg", ...)` 即时响应。新增 CSS 变量 `--dock-fluid-opacity: .42`（`.dark` 为 .55）；`.dock-fluid-clip` absolute inset 0 z-index 0 overflow hidden border-radius inherit pointer-events none。
+- `store.ts`：`DEFAULTS` 增 `dockFluidBg: true`；新增 `onConfigChange(key, callback)` 订阅（`saveConfig` 写入成功后遍历 `configListeners` 触发，返回取消函数）。`Appearance.vue`「播放」组新增「播放坞液体背景」开关（`onToggleDockFluid`，失败 toast「播放坞背景设置保存失败。」），loading rows 改为 2。
+- `prompts/UI-STANDARD.md` 的无限循环背景动画例外扩为播放页+播放坞流体背景，并把禁止修改对象改为 `src/components/player/FluidBackground.vue`。校验：`npm run lint`、`npm run build` 通过；浏览器预览注入封面后 `.dock-fluid-clip`/4 个 blob 正常取色。

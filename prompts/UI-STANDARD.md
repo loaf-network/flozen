@@ -261,10 +261,10 @@
 
 - ❌ 纯色顶栏压在内容上；❌ 双层侧栏；❌ 三段式均分、中部漂浮标题的窗口栏；❌ 底部全宽播放条。
 - ❌ 卡片里再套卡片；❌ 彩色边框/发光；❌ 超过 2 种强调色；❌ 大标题 + 全大写英文混排。
-- ❌ `transition: all`；❌ `mode="out-in"` 页面过渡；❌ 无限循环的背景动画（播放页流体背景除外）。
+- ❌ `transition: all`；❌ `mode="out-in"` 页面过渡；❌ 无限循环的背景动画（播放页与播放坞的流体背景除外）。
 - ❌ 在模板里写内联 `style` 设颜色/尺寸（仅允许动态进度百分比等计算值）。
 - ❌ 引入新依赖、新字体、远程图片字体；❌ 修改 `.github/workflows/`；❌ `git push`。
-- ❌ 修改 `src/pages/Player.vue` 的流体背景层（`.fluid-*` / blob）与其动画参数。
+- ❌ 未经用户明确要求修改 `src/components/player/FluidBackground.vue` 的流体背景层（`.fluid-*` / blob）与其动画参数。
 
 ---
 
