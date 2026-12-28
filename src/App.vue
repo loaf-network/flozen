@@ -49,6 +49,8 @@ watch(
     { flush: "sync" },
 )
 
+const toastOptions = { closeButtonAriaLabel: "关闭通知" }
+
 function makeLeavingPageInert(el: Element) {
     el.setAttribute("inert", "")
 }
@@ -145,7 +147,14 @@ onBeforeUnmount(() => {
     </div>
 
     <CommandPalette v-if="!onSplash" v-model="palette" :return-focus="paletteTrigger" />
-    <Toaster position="bottom-center" :duration="2400" :visible-toasts="3" />
+    <Toaster
+        position="bottom-right"
+        :duration="1600"
+        :visible-toasts="3"
+        close-button
+        close-button-position="top-right"
+        :toast-options="toastOptions"
+    />
 </template>
 
 <style>
@@ -178,5 +187,34 @@ onBeforeUnmount(() => {
     --normal-bg: var(--surface);
     --normal-text: var(--fg);
     --normal-border: var(--sep);
+}
+
+/* 提示条靠右下角悬浮，不拦截正文点击；只有关闭/操作按钮可点 */
+[data-sonner-toaster] {
+    pointer-events: none;
+}
+
+[data-sonner-toaster] [data-close-button],
+[data-sonner-toaster] [data-button] {
+    pointer-events: auto;
+}
+
+[data-sonner-toaster] [data-sonner-toast] [data-close-button] {
+    width: 24px;
+    height: 24px;
+    color: var(--fg-2);
+    background: var(--surface);
+    border-color: var(--sep-strong);
+}
+
+[data-sonner-toaster] [data-sonner-toast] [data-close-button]:hover {
+    color: var(--fg);
+    background: var(--surface-hover);
+    border-color: var(--sep-strong);
+}
+
+[data-sonner-toaster] [data-sonner-toast] [data-close-button]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
 }
 </style>

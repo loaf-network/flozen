@@ -20,7 +20,7 @@
 - 界面尽量简洁，代码尽量精简。
 - 设置页分组标题（`SettingsGroup` 的 `h2`）不要额外加 `px-1`；它必须与 `AppCard` 及页面标题共用同一条左基线，否则 4px 偏移在 1.5×/2× DPI 下很明显。
 - 全屏 flex 弹层（如 `CommandPalette`）的外层必须显式写 `items-start`：只写 `justify-center` 时默认 `align-items: stretch` 会把弹窗纵向拉满。`pt-[14vh]` 只控制起始位置，不阻止拉伸。
-- **提示通知统一使用 sonner**（`vue-sonner`），不用 console.error/alert。`<Toaster />` 放在 `App.vue`。
+- **提示通知统一使用 sonner**（`vue-sonner`），不用 console.error/alert。`<Toaster />` 放在 `App.vue`，固定右下角、1600ms、带关闭按钮（详见文末 2026-12-28 记录）。
 - 不要在 `App.vue` 里写过多内容。
 - 编写组件前检查 `src/components/kit/` 是否已有可复用组件。仅单页面使用的组件放在 `src/components/<page>/` 下。
 - 中文字体：系统字体栈 `-apple-system, "SF Pro Text", "Segoe UI Variable Text", "MiSans", "PingFang SC", "Microsoft YaHei UI"`，不引入远程字体。
@@ -435,3 +435,10 @@ src-tauri/
 ### 2026-12-28 发布 v2.2.1
 
 - 本轮改动提交 `36d5eff feat: 播放页液态背景同步到播放坞并新增独立开关`；`npx release-it 2.2.1 --ci` 完成发布：`CHANGELOG.md`/`package.json`/`package-lock.json`/`Cargo.toml`/`Cargo.lock` 更新为 2.2.1，提交 `a145d3b release: v2.2.1` 并推送 annotated tag `v2.2.1`；Desktop build and release workflow（run 52219078895）全部 success，v2.2.1 正式发布并上传 6 个安装包。
+
+### 2026-12-28 提示通知改右下角并可手动关闭
+
+- 用户反馈通知（toast）在下方影响操作、关闭时间极长。`src/App.vue` 全局 `<Toaster>` 从 `bottom-center` 改 `bottom-right`，`:duration` 2400→1600，加 `close-button` + `close-button-position="top-right"`（`toastOptions.closeButtonAriaLabel: "关闭通知"`）。
+- 用户随后明确要求「始终贴在窗口最右下角、不要往上挪」：已移除 `toastOffset` / `toastMobileOffset` 的计算及 `<Toaster>` 的 `:offset` / `:mobile-offset`，提示条固定贴窗口最右下角（默认 24px），不再随 `player.currentSong` 上移。
+- 全局 CSS：`[data-sonner-toaster] { pointer-events: none }`，只给 `[data-close-button]` / `[data-button]` 恢复 `pointer-events: auto` → 提示条不挡正文点击，悬停也不再触发 vue-sonner 的 expanded 暂停（原关闭极长原因：`Toast.vue` 的 `watchEffect` 在 `expanded/interacting/isDocumentHidden` 时 `pauseTimer`，`Toaster.vue` 的 mouseenter 会设 expanded）；关闭按钮 24×24，用语义 token + hover/focus-visible。
+- 校验：`npm run lint`、`npm run build` 通过；Playwright 实测提示条距右/底 24px，有歌时同样贴底（不再上移），`elementFromPoint` 穿透到底页，点击「关闭通知」后 0 条，自动消失约 1.85s，悬停 2.1s 内照常消失。
