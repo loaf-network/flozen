@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.1](https://github.com/loaf-network/flozen/compare/v2.2.0...v2.2.1) (2026-12-28)
+
+### Features
+
+* 播放页液态背景同步到播放坞并新增独立开关 ([36d5eff](https://github.com/loaf-network/flozen/commit/36d5efffeff73a9fadb96eb218eff2209010b03f))
+
 ## [2.2.0](https://github.com/loaf-network/flozen/compare/v2.1.0...v2.2.0) (2026-12-26)
 
 ### Features
