@@ -434,4 +434,4 @@ src-tauri/
 
 ### 2026-12-28 发布 v2.2.1
 
-- 本轮改动提交 `36d5eff feat: 播放页液态背景同步到播放坞并新增独立开关`；`npx release-it 2.2.1 --ci` 完成发布：`CHANGELOG.md`/`package.json`/`package-lock.json`/`Cargo.toml`/`Cargo.lock` 更新为 2.2.1，提交 `a145d3b release: v2.2.1` 并推送 annotated tag `v2.2.1`；Desktop build and release workflow 已触发（run 52219078895）。
+- 本轮改动提交 `36d5eff feat: 播放页液态背景同步到播放坞并新增独立开关`；`npx release-it 2.2.1 --ci` 完成发布：`CHANGELOG.md`/`package.json`/`package-lock.json`/`Cargo.toml`/`Cargo.lock` 更新为 2.2.1，提交 `a145d3b release: v2.2.1` 并推送 annotated tag `v2.2.1`；Desktop build and release workflow（run 52219078895）全部 success，v2.2.1 正式发布并上传 6 个安装包。
