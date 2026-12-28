@@ -431,3 +431,7 @@ src-tauri/
 - `NowPlayingBar.vue` 在 footer 内 `.now-playing-inner` 前加 `.dock-fluid-clip` → `<FluidBackground variant="dock" />`；`useVisualMotion` + `dockFluidBg` 计算 `dockFluidVisible`，`loadConfig().then(cfg => dockFluidBg = cfg.dockFluidBg).catch(() => true)`，并用新增的 `onConfigChange("dockFluidBg", ...)` 即时响应。新增 CSS 变量 `--dock-fluid-opacity: .42`（`.dark` 为 .55）；`.dock-fluid-clip` absolute inset 0 z-index 0 overflow hidden border-radius inherit pointer-events none。
 - `store.ts`：`DEFAULTS` 增 `dockFluidBg: true`；新增 `onConfigChange(key, callback)` 订阅（`saveConfig` 写入成功后遍历 `configListeners` 触发，返回取消函数）。`Appearance.vue`「播放」组新增「播放坞液体背景」开关（`onToggleDockFluid`，失败 toast「播放坞背景设置保存失败。」），loading rows 改为 2。
 - `prompts/UI-STANDARD.md` 的无限循环背景动画例外扩为播放页+播放坞流体背景，并把禁止修改对象改为 `src/components/player/FluidBackground.vue`。校验：`npm run lint`、`npm run build` 通过；浏览器预览注入封面后 `.dock-fluid-clip`/4 个 blob 正常取色。
+
+### 2026-12-28 发布 v2.2.1
+
+- 本轮改动提交 `36d5eff feat: 播放页液态背景同步到播放坞并新增独立开关`；`npx release-it 2.2.1 --ci` 完成发布：`CHANGELOG.md`/`package.json`/`package-lock.json`/`Cargo.toml`/`Cargo.lock` 更新为 2.2.1，提交 `a145d3b release: v2.2.1` 并推送 annotated tag `v2.2.1`；Desktop build and release workflow 已触发（run 52219078895）。
